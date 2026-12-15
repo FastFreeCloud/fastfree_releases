@@ -41,6 +41,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    environment: fastfree
     outputs:
       version: ${{ steps.meta.outputs.version }}
       build_version: ${{ steps.meta.outputs.build_version }}
@@ -119,6 +120,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    environment: fastfree
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -293,6 +295,7 @@ jobs:
     runs-on: windows-latest
     permissions:
       contents: read
+    environment: fastfree
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:

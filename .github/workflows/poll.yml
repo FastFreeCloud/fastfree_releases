@@ -33,6 +33,7 @@ jobs:
     permissions:
       contents: write
       actions: write
+    environment: fastfree
     steps:
       - name: Require SOURCE_READ_TOKEN secret
         env:
