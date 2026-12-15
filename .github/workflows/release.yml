@@ -579,7 +579,7 @@ jobs:
               rows.append(
                   f'<tr><td dir="ltr"><code>{safe_name}</code></td>'
                   f'<td dir="ltr"><code class="hash">{sha}</code> '
-                  f'<button type="button" class="copy-btn" data-hash="{sha}">نسخ</button></td></tr>'
+                  f'<button type="button" class="copy-btn" data-hash="{sha}" aria-label="نسخ بصمة SHA-256 لملف {safe_name}">نسخ</button></td></tr>'
               )
           site = (
               template
@@ -592,6 +592,12 @@ jobs:
           (out / "index.html").write_text(site, encoding="utf-8")
           print(f"Generated site/index.html ({len(site)} chars, {len(rows)} checksum rows)")
           PY
+
+      - name: Copy logo into Pages site
+        shell: bash
+        run: |
+          mkdir -p site/assets
+          cp public/assets/icon.svg site/assets/icon.svg
 
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
         with:
