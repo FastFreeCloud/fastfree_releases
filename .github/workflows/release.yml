@@ -164,6 +164,22 @@ jobs:
             ~/.cache/uv
           key: flet-tools-${{ hashFiles('devbox.lock', 'devbox.json', 'devbox.d/fastfree/plugin.json', 'source/apps/*/uv.lock') }}
 
+      # Gradle/Maven Central intermittently rate-limits shared runner IPs
+      # (HTTP 429 while resolving Kotlin plugin artifacts, seen on runs
+      # 49631563393 and 49635807475). Cache the Gradle user home so plugin and
+      # dependency downloads survive across runs; the per-app retry loops
+      # below absorb remaining transient failures. The key is intentionally
+      # stable (Gradle deps come from the Flet-generated Android project,
+      # not from lockfiles in this repo); restore-keys keeps it warm.
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-v1
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
       # Signing is fail-closed on stable (tag) releases: ONE shared keystore
       # signs all three APKs (single secret set below; secret NAMES only here,
       # values are never printed). Prerelease/dev builds may stay unsigned/debug.
@@ -221,7 +237,19 @@ jobs:
           BUILD_VERSION: ${{ needs.meta.outputs.build_version }}
           BUILD_NUMBER: ${{ needs.meta.outputs.build_number }}
         shell: bash
-        run: devbox run --config "$GITHUB_WORKSPACE" -- bash -c 'cd source/apps/fastfree_worckspass && uv run flet build apk --yes --build-version "$BUILD_VERSION" --build-number "$BUILD_NUMBER"'
+        run: |
+          # Retry absorbs transient network failures (e.g. Maven Central
+          # HTTP 429 during Gradle plugin resolution); flet build is safe
+          # to re-run and regenerates its flutter project each attempt.
+          for attempt in 1 2 3; do
+            if devbox run --config "$GITHUB_WORKSPACE" -- bash -c 'cd source/apps/fastfree_worckspass && uv run flet build apk --yes --build-version "$BUILD_VERSION" --build-number "$BUILD_NUMBER"'; then
+              exit 0
+            fi
+            echo "::warning::Worckspass APK build attempt $attempt failed; retrying in 60s."
+            sleep 60
+          done
+          echo "::error::Worckspass APK build failed after 3 attempts."
+          exit 1
 
       - name: Canonicalize Worckspass APK name
         shell: bash
@@ -239,7 +267,16 @@ jobs:
           BUILD_VERSION: ${{ needs.meta.outputs.build_version }}
           BUILD_NUMBER: ${{ needs.meta.outputs.build_number }}
         shell: bash
-        run: devbox run --config "$GITHUB_WORKSPACE" -- bash -c 'cd source/apps/fastfast_client && uv run flet build apk --yes --build-version "$BUILD_VERSION" --build-number "$BUILD_NUMBER"'
+        run: |
+          for attempt in 1 2 3; do
+            if devbox run --config "$GITHUB_WORKSPACE" -- bash -c 'cd source/apps/fastfast_client && uv run flet build apk --yes --build-version "$BUILD_VERSION" --build-number "$BUILD_NUMBER"'; then
+              exit 0
+            fi
+            echo "::warning::Setup APK build attempt $attempt failed; retrying in 60s."
+            sleep 60
+          done
+          echo "::error::Setup APK build failed after 3 attempts."
+          exit 1
 
       - name: Canonicalize Setup APK name
         shell: bash
@@ -257,7 +294,16 @@ jobs:
           BUILD_VERSION: ${{ needs.meta.outputs.build_version }}
           BUILD_NUMBER: ${{ needs.meta.outputs.build_number }}
         shell: bash
-        run: devbox run --config "$GITHUB_WORKSPACE" -- bash -c 'cd source/apps/fastfree_erp && uv run flet build apk --yes --build-version "$BUILD_VERSION" --build-number "$BUILD_NUMBER"'
+        run: |
+          for attempt in 1 2 3; do
+            if devbox run --config "$GITHUB_WORKSPACE" -- bash -c 'cd source/apps/fastfree_erp && uv run flet build apk --yes --build-version "$BUILD_VERSION" --build-number "$BUILD_NUMBER"'; then
+              exit 0
+            fi
+            echo "::warning::ERP APK build attempt $attempt failed; retrying in 60s."
+            sleep 60
+          done
+          echo "::error::ERP APK build failed after 3 attempts."
+          exit 1
 
       - name: Canonicalize ERP APK name
         shell: bash
@@ -270,23 +316,49 @@ jobs:
           fi
           mv "${apks[0]}" "source/apps/fastfree_erp/build/apk/fastfree_erp.apk"
 
-      # Best-effort signer fingerprint print (informational only, never fails):
-      # proves all canonical APKs carry the same shared-keystore signer when
-      # apksigner is available; Flet auto-install paths vary, so warn not fail.
-      - name: Print APK signer fingerprints (best-effort)
+      # Signer verification: FAIL-CLOSED on stable releases — every canonical
+      # APK must verify with apksigner and all three must carry the SAME
+      # signer certificate digest (the one shared keystore) before publish.
+      # On prerelease builds it stays informational (unsigned/debug allowed).
+      - name: Verify APK signer fingerprints
+        env:
+          PRERELEASE: ${{ needs.meta.outputs.prerelease }}
         shell: bash
         run: |
+          stable=false
+          if [ "$PRERELEASE" = "false" ]; then stable=true; fi
           candidates=$(ls -d "$HOME"/Android/sdk/build-tools/*/apksigner 2>/dev/null | sort || true)
           apksigner=$(printf '%s\n' "$candidates" | tail -n 1)
           if [ -z "$apksigner" ] || [ ! -x "$apksigner" ]; then
+            if [ "$stable" = "true" ]; then
+              echo "::error::apksigner not found under ~/Android/sdk/build-tools; cannot verify stable APK signatures. Refusing to publish."
+              exit 1
+            fi
             echo "::warning::apksigner not found under ~/Android/sdk/build-tools; skipping signer fingerprint print."
             exit 0
           fi
           echo "apksigner: $apksigner"
+          first_digest=""
           for apk in source/apps/fastfree_worckspass/build/apk/fastfree_worckspass.apk source/apps/fastfast_client/build/apk/fastfree_setup.apk source/apps/fastfree_erp/build/apk/fastfree_erp.apk; do
             echo "== $apk"
-            "$apksigner" verify --print-certs "$apk" 2>&1 | grep -E "certificate SHA-256 digest" || echo "::warning::Could not print signer certificate for $apk (informational only)."
+            digest=$("$apksigner" verify --print-certs "$apk" 2>&1 | grep -E "certificate SHA-256 digest" || true)
+            echo "$digest"
+            if [ -z "$digest" ]; then
+              if [ "$stable" = "true" ]; then
+                echo "::error::Could not read signer certificate for $apk on a stable release. Refusing to publish."
+                exit 1
+              fi
+              echo "::warning::Could not print signer certificate for $apk (informational only)."
+              continue
+            fi
+            if [ -z "$first_digest" ]; then
+              first_digest="$digest"
+            elif [ "$digest" != "$first_digest" ]; then
+              echo "::error::APK signer certificates differ across apps; all stable APKs must share the one release keystore."
+              exit 1
+            fi
           done
+          echo "All verified APK signer certificates match."
 
       - name: List APK outputs
         shell: bash

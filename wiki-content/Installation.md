@@ -15,6 +15,10 @@
 
 1. نزّل ملف التثبيت من الرابط الرسمي، مثل:
    [fastfree_worckspass_installer.exe](https://github.com/FastFreeCloud/fastfree_releases/releases/latest/download/fastfree_worckspass_installer.exe)
+
+   نفس الأسماء الثابتة لباقي التطبيقات:
+   [fastfree_setup_installer.exe](https://github.com/FastFreeCloud/fastfree_releases/releases/latest/download/fastfree_setup_installer.exe) ·
+   [fastfree_erp_installer.exe](https://github.com/FastFreeCloud/fastfree_releases/releases/latest/download/fastfree_erp_installer.exe)
 2. تحقق من البصمة قبل أي تشغيل. في PowerShell:
    `Get-FileHash .\fastfree_worckspass_installer.exe -Algorithm SHA256`
    ثم قارن الناتج مع `checksums.json` الخاص بنفس الإصدار. على Linux/macOS: `sha256sum -c SHA256SUMS.txt`.

@@ -15,9 +15,17 @@ themselves (as GitHub Release assets).
 fastfree_releases/
 |-- .github/workflows/release.yml   # Build and Release (lives HERE)
 |-- .github/workflows/poll.yml      # 15-min poller: watches the private repo
+|-- .github/workflows/static.yml    # Pages deploy on every master push (see note below)
+|-- .github/dependabot.yml          # Weekly GitHub Actions updates
+|-- index.html                      # Static download page (served by static.yml)
+|-- assets/icon.svg                 # FastFree logo (used by both pages)
+|-- landing/index.html              # Download landing-page template (Arabic, RTL)
+|-- tools/                          # Inno Setup templates + Setup build script
+|-- wiki-content/                   # Prepared wiki pages (push after Wiki's first page)
+|-- .devcontainer/                  # Devbox remote container (Codespaces)
+|-- PACKAGES.md                     # GitHub Packages plan (not published yet)
 |-- devbox.json + devbox.lock       # Devbox project (APK build toolchain)
 |-- devbox.d/fastfree/              # Devbox plugin (packages + services)
-|-- landing/index.html              # Download landing-page template (Arabic, RTL)
 `-- README.md                       # This file
 ```
 
@@ -44,8 +52,10 @@ push to master / v* tag                     poll.yml (every 15 min) checks the
                                                with the tag + checksums, deploy to Pages
 ```
 
-There is intentionally **no `push` trigger** in this repo, and the private
-repo contains **no workflow files at all** (code only). Releases start here:
+The release and poll workflows intentionally have **no `push` trigger**
+(`static.yml` is the exception: it redeploys the Pages download page on
+every `master` push — see the Pages note below), and the private repo
+contains **no workflow files at all** (code only). Releases start here:
 automatically from `poll.yml` (every 15 minutes it checks the private
 `master` SHA and `v*` tags, and dispatches `release.yml` only when
 something is new — state is kept as `built-src-<sha>` / `try-src-<sha>-<n>`
@@ -106,9 +116,16 @@ If the hash does not match, do not run/install the file.
 workflow renders it with that release's tag and checksums and deploys it
 via GitHub Pages (source: GitHub Actions). The page is a showcase of the
 downloads above — the Releases assets remain the source of truth.
-Note: Pages must be enabled once in this repo's Settings (Settings >
-Pages > Source = GitHub Actions); until then the `publish-pages` job
-cannot deploy, and this README does not claim Pages is enabled.
+
+Honest status: **two deployers currently coexist** and the last successful
+deploy wins. `static.yml` redeploys the whole repo (root `index.html`,
+always linking the latest stable release) on every `master` push, while
+`release.yml`'s `publish-pages` job deploys only the generated landing
+page after a release publish — so a `master` push can overwrite the
+generated page (with its per-release checksum table) until the next
+release. Unifying to the single generated publisher is planned but not
+done yet; this README does not claim otherwise. Pages source must be
+**GitHub Actions** in Settings > Pages for either deployer to work.
 
 ## Source code
 
