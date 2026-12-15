@@ -1,24 +1,44 @@
 # FastFree Releases
 
-Final production binaries for the FastFree apps (APK + Windows).
+Final production binaries for the FastFree apps (APK + Windows installer).
 
-This repository is the **public download target only**. It contains no
-application source code and no CI workflows of its own.
+This repository is the **public download target only**. No application source
+code lives here: the code stays in the private repository
+`FastFreeCloud/fastfree`.
 
-Every push to the private source repository `FastFreeCloud/fastfree`
-(`master` branch or a `v*` tag) runs the production workflow
-`.github/workflows/release.yml` **inside that private repository**
-(Devbox Action for the APK environment, Flet build for Android/Windows),
-and the workflow publishes the finished binaries here as a GitHub Release
-with `SHA256SUMS.txt`.
+## Where the workflow lives
+
+The Build and Release workflow (`.github/workflows/release.yml`) lives **in
+this repository**. It is triggered by a `repository_dispatch` event sent from
+the private source repo (its tiny `dispatch-release.yml` dispatcher) or by a
+manual `workflow_dispatch` here. The workflow checks out the private source
+read-only and builds all apps, then publishes the finished binaries here as
+a GitHub Release in this same repo.
 
 ## Assets per release
 
-- FastFree Worckspass — APK + Windows zip
-- FastFree Setup — APK + Windows installer (`.exe`)
-- FastFree ERP — APK + Windows zip
-- `SHA256SUMS.txt` — checksums for all assets
+Canonical file names, identical in every release:
 
-Signing: Android APKs are debug-signed unless a signing keystore is
-configured in the source repo. Windows installers are unsigned unless a
-code-signing certificate is provided later (SmartScreen warning expected).
+- `fastfree_worckspass.apk` — Android
+- `fastfree_worckspass_installer.exe` — Windows installer
+- `fastfree_setup.apk` — Android
+- `fastfree_setup_installer.exe` — Windows installer
+- `fastfree_erp.apk` — Android
+- `fastfree_erp_installer.exe` — Windows installer
+- `SHA256SUMS.txt` — SHA-256 checksums for all assets
+- `checksums.json` — per-file sha256, size and versionCode
+
+Signing: stable Android APKs are signed with the shared keystore configured
+in this repo's secrets (the workflow fails closed when it is missing);
+prerelease builds may be unsigned/debug-signed. Windows installers are
+unsigned, so SmartScreen may warn about an unknown publisher — verify the
+SHA-256 checksum before running.
+
+## Landing page
+
+`landing/index.html` is only a template: after each release the workflow
+renders it with the release tag and checksums and deploys it as the Pages
+showcase for these downloads. Pages shows downloads only; it is not a source
+of truth separate from the releases above. (Pages must be enabled once in
+this repo's Settings with source "GitHub Actions" — this README does not
+claim it is enabled.)

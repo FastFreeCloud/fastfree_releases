@@ -1,0 +1,572 @@
+name: Build and Release
+
+# Build and Release lives in this PUBLIC repo (FastFreeCloud/fastfree_releases).
+# Application source stays private in FastFreeCloud/fastfree and is checked out
+# read-only with the SOURCE_READ_TOKEN secret (fine-grained Contents: read on
+# FastFreeCloud/fastfree only; secret value is never printed here).
+# The private repo only dispatches ("repository_dispatch") into this workflow.
+# There is intentionally NO push trigger here, to avoid loops/drift.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version without v, e.g. 1.0.0 (empty = auto build tag)"
+        required: false
+        type: string
+      prerelease:
+        description: "Mark the release as prerelease"
+        required: false
+        type: boolean
+        default: false
+      source_ref:
+        description: "Private source branch/tag to build (default: master)"
+        required: false
+        type: string
+  repository_dispatch:
+    types: [fastfree-release]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fastfree-release-${{ inputs.version || github.event.client_payload.version || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  meta:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      build_version: ${{ steps.meta.outputs.build_version }}
+      build_number: ${{ steps.meta.outputs.build_number }}
+      release_tag: ${{ steps.meta.outputs.release_tag }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+      source_ref: ${{ steps.meta.outputs.source_ref }}
+      source_sha: ${{ steps.meta.outputs.source_sha }}
+    steps:
+      - name: Require SOURCE_READ_TOKEN secret
+        env:
+          SOURCE_READ_TOKEN: ${{ secrets.SOURCE_READ_TOKEN }}
+        shell: bash
+        run: |
+          if [ -z "$SOURCE_READ_TOKEN" ]; then
+            echo "::error::SOURCE_READ_TOKEN secret is required in this public repo (fine-grained Contents:read on FastFreeCloud/fastfree only)"
+            exit 1
+          fi
+
+      - id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          INPUT_SOURCE_REF: ${{ inputs.source_ref }}
+          PAYLOAD_VERSION: ${{ github.event.client_payload.version }}
+          PAYLOAD_PRERELEASE: ${{ github.event.client_payload.prerelease }}
+          PAYLOAD_SOURCE_REF: ${{ github.event.client_payload.source_ref }}
+          PAYLOAD_SOURCE_SHA: ${{ github.event.client_payload.source_sha }}
+          RUN_NUMBER: ${{ github.run_number }}
+        shell: bash
+        run: |
+          version_raw=""
+          prerelease_raw=""
+          source_ref=""
+          source_sha=""
+          if [ "$EVENT_NAME" = "repository_dispatch" ]; then
+            version_raw="$PAYLOAD_VERSION"
+            prerelease_raw="$PAYLOAD_PRERELEASE"
+            source_ref="$PAYLOAD_SOURCE_REF"
+            source_sha="$PAYLOAD_SOURCE_SHA"
+          else
+            version_raw="$INPUT_VERSION"
+            prerelease_raw="$INPUT_PRERELEASE"
+            source_ref="$INPUT_SOURCE_REF"
+            source_sha=""
+          fi
+          # Payload prerelease arrives as the string 'true'/'false'; normalize case.
+          prerelease_raw=$(printf '%s' "$prerelease_raw" | tr '[:upper:]' '[:lower:]')
+          # Fail-closed validation FIRST (all values arrive via env: only;
+          # repository_dispatch payload and workflow_dispatch inputs alike).
+          if [ "$prerelease_raw" != "true" ] && [ "$prerelease_raw" != "false" ]; then
+            echo "::error::Invalid prerelease value: must be exactly 'true' or 'false'"
+            exit 1
+          fi
+          if [ -n "$version_raw" ] && ! [[ "$version_raw" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Invalid version: must be X.Y.Z, vX.Y.Z, or empty"
+            exit 1
+          fi
+          if [ -n "$source_sha" ] && ! [[ "$source_sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Invalid source_sha: must be a 40-character lowercase hex SHA"
+            exit 1
+          fi
+          if [ -z "$source_ref" ]; then source_ref="master"; fi
+          if [ "$source_ref" != "master" ] && ! [[ "$source_ref" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] && ! [[ "$source_ref" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Invalid source_ref: must be master, a vX.Y.Z tag, or a 40-character SHA"
+            exit 1
+          fi
+          # Normalize version: strip an optional leading v.
+          version="${version_raw#v}"
+          if [ -z "$version" ]; then
+            version="0.0.0"
+            tag="build-${RUN_NUMBER}"
+            pre=true
+          else
+            tag="v${version}"
+            if [ "$prerelease_raw" = "true" ]; then pre=true; else pre=false; fi
+          fi
+          if [ "$version" = "0.0.0" ]; then build_version="0.1.0"; else build_version="$version"; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "build_version=$build_version" >> "$GITHUB_OUTPUT"
+          echo "build_number=${RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "release_tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$pre" >> "$GITHUB_OUTPUT"
+          echo "source_ref=$source_ref" >> "$GITHUB_OUTPUT"
+          echo "source_sha=$source_sha" >> "$GITHUB_OUTPUT"
+
+  build-apk:
+    needs: meta
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: FastFreeCloud/fastfree
+          ref: ${{ needs.meta.outputs.source_sha || needs.meta.outputs.source_ref }}
+          token: ${{ secrets.SOURCE_READ_TOKEN }}
+          path: source
+          persist-credentials: false
+
+      - uses: jetify-com/devbox-install-action@05e954310554b6122a26b4880d69937f61b1eb2e # v0.16.0
+        with:
+          project-path: source
+          devbox-version: "0.23.0"
+          enable-cache: "true"
+
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/Android/sdk
+            ~/java
+            ~/flutter
+            ~/.cache/uv
+          key: flet-tools-${{ hashFiles('source/devbox.lock', 'source/apps/*/uv.lock') }}
+
+      # Signing is fail-closed on stable (tag) releases: ONE shared keystore
+      # signs all three APKs (single secret set below; secret NAMES only here,
+      # values are never printed). Prerelease/dev builds may stay unsigned/debug.
+      # Note: env ANDROID_KEY_STORE_PASSWORD maps to the existing secret
+      # ANDROID_KEYSTORE_PASSWORD used by the decode step below.
+      - name: Require shared Android signing secrets on stable releases
+        if: ${{ needs.meta.outputs.prerelease == 'false' }}
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEY_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        shell: bash
+        run: |
+          missing=()
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEY_STORE_PASSWORD ANDROID_KEY_PASSWORD ANDROID_KEY_ALIAS; do
+            if [ -z "${!name:-}" ]; then
+              missing+=("$name")
+            fi
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Stable release requires the shared Android signing secrets; missing or empty: ${missing[*]}"
+            exit 1
+          fi
+          echo "Shared Android signing secrets are present (values not printed)."
+
+      - name: Decode Android signing keystore (optional)
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEY_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        shell: bash
+        run: |
+          if [ -z "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            echo "No Android signing keystore configured; skipping decode (optional)."
+            exit 0
+          fi
+          mkdir -p "$RUNNER_TEMP/signing"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/signing/release.keystore"
+          echo "FLET_ANDROID_SIGNING_KEY_STORE=$RUNNER_TEMP/signing/release.keystore" >> "$GITHUB_ENV"
+          echo "FLET_ANDROID_SIGNING_KEY_STORE_PASSWORD=$ANDROID_KEY_STORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "FLET_ANDROID_SIGNING_KEY_PASSWORD=$ANDROID_KEY_PASSWORD" >> "$GITHUB_ENV"
+          echo "FLET_ANDROID_SIGNING_KEY_ALIAS=$ANDROID_KEY_ALIAS" >> "$GITHUB_ENV"
+
+      # Direct flet call for Worckspass (not "devbox run mobile:build-apk") so
+      # --build-version/--build-number are explicit in the workflow and stay in
+      # tag lockstep across all three apps; the Devbox install step above keeps
+      # environment parity with local dev.
+      # `devbox run --config <dir>` points at the checked-out private source;
+      # devbox runs the command from that project root, hence the inner `cd`.
+      - name: Build Worckspass APK
+        env:
+          BUILD_VERSION: ${{ needs.meta.outputs.build_version }}
+          BUILD_NUMBER: ${{ needs.meta.outputs.build_number }}
+        shell: bash
+        run: devbox run --config "$GITHUB_WORKSPACE/source" -- bash -c 'cd apps/fastfree_worckspass && uv run flet build apk --yes --build-version "$BUILD_VERSION" --build-number "$BUILD_NUMBER"'
+
+      - name: Canonicalize Worckspass APK name
+        shell: bash
+        run: |
+          shopt -s nullglob
+          apks=(source/apps/fastfree_worckspass/build/apk/*.apk)
+          if [ "${#apks[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly 1 APK in source/apps/fastfree_worckspass/build/apk, found ${#apks[@]}"
+            exit 1
+          fi
+          mv "${apks[0]}" "source/apps/fastfree_worckspass/build/apk/fastfree_worckspass.apk"
+
+      - name: Build FastFree Setup APK
+        env:
+          BUILD_VERSION: ${{ needs.meta.outputs.build_version }}
+          BUILD_NUMBER: ${{ needs.meta.outputs.build_number }}
+        shell: bash
+        run: devbox run --config "$GITHUB_WORKSPACE/source" -- bash -c 'cd apps/fastfast_client && uv run flet build apk --yes --build-version "$BUILD_VERSION" --build-number "$BUILD_NUMBER"'
+
+      - name: Canonicalize Setup APK name
+        shell: bash
+        run: |
+          shopt -s nullglob
+          apks=(source/apps/fastfast_client/build/apk/*.apk)
+          if [ "${#apks[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly 1 APK in source/apps/fastfast_client/build/apk, found ${#apks[@]}"
+            exit 1
+          fi
+          mv "${apks[0]}" "source/apps/fastfast_client/build/apk/fastfree_setup.apk"
+
+      - name: Build ERP APK
+        env:
+          BUILD_VERSION: ${{ needs.meta.outputs.build_version }}
+          BUILD_NUMBER: ${{ needs.meta.outputs.build_number }}
+        shell: bash
+        run: devbox run --config "$GITHUB_WORKSPACE/source" -- bash -c 'cd apps/fastfree_erp && uv run flet build apk --yes --build-version "$BUILD_VERSION" --build-number "$BUILD_NUMBER"'
+
+      - name: Canonicalize ERP APK name
+        shell: bash
+        run: |
+          shopt -s nullglob
+          apks=(source/apps/fastfree_erp/build/apk/*.apk)
+          if [ "${#apks[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly 1 APK in source/apps/fastfree_erp/build/apk, found ${#apks[@]}"
+            exit 1
+          fi
+          mv "${apks[0]}" "source/apps/fastfree_erp/build/apk/fastfree_erp.apk"
+
+      # Best-effort signer fingerprint print (informational only, never fails):
+      # proves all canonical APKs carry the same shared-keystore signer when
+      # apksigner is available; Flet auto-install paths vary, so warn not fail.
+      - name: Print APK signer fingerprints (best-effort)
+        shell: bash
+        run: |
+          candidates=$(ls -d "$HOME"/Android/sdk/build-tools/*/apksigner 2>/dev/null | sort || true)
+          apksigner=$(printf '%s\n' "$candidates" | tail -n 1)
+          if [ -z "$apksigner" ] || [ ! -x "$apksigner" ]; then
+            echo "::warning::apksigner not found under ~/Android/sdk/build-tools; skipping signer fingerprint print."
+            exit 0
+          fi
+          echo "apksigner: $apksigner"
+          for apk in source/apps/fastfree_worckspass/build/apk/fastfree_worckspass.apk source/apps/fastfast_client/build/apk/fastfree_setup.apk source/apps/fastfree_erp/build/apk/fastfree_erp.apk; do
+            echo "== $apk"
+            "$apksigner" verify --print-certs "$apk" 2>&1 | grep -E "certificate SHA-256 digest" || echo "::warning::Could not print signer certificate for $apk (informational only)."
+          done
+
+      - name: List APK outputs
+        shell: bash
+        run: find source/apps -path "*/build/apk/*.apk" -type f -print
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: apk-${{ needs.meta.outputs.release_tag }}
+          path: |
+            source/apps/fastfree_worckspass/build/apk/fastfree_worckspass.apk
+            source/apps/fastfast_client/build/apk/fastfree_setup.apk
+            source/apps/fastfree_erp/build/apk/fastfree_erp.apk
+          if-no-files-found: error
+
+  build-windows:
+    needs: meta
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: FastFreeCloud/fastfree
+          ref: ${{ needs.meta.outputs.source_sha || needs.meta.outputs.source_ref }}
+          token: ${{ secrets.SOURCE_READ_TOKEN }}
+          path: source
+          persist-credentials: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - name: Install uv
+        run: python -m pip install --upgrade uv
+
+      - name: Verify Visual Studio C++ workload
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $install = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Workload.NativeDesktop -property installationPath
+          if (-not $install) { throw "Visual Studio C++ workload not found" }
+          Write-Host "VS path: $install"
+
+      - name: Ensure Inno Setup
+        shell: pwsh
+        run: |
+          $iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) { winget install --id JRSoftware.InnoSetup --silent --accept-package-agreements --accept-source-agreements }
+
+      - name: Build FastFree Setup installer (proven pipeline)
+        working-directory: source
+        env:
+          BUILD_VERSION: ${{ needs.meta.outputs.build_version }}
+          BUILD_NUMBER: ${{ needs.meta.outputs.build_number }}
+        shell: pwsh
+        # Block scalar: a plain scalar starting with "&" would be read as a
+        # YAML anchor; the PowerShell call operator must stay literal.
+        run: |
+          & .\tools\fastfast_client\build-windows.ps1 -BuildVersion "$env:BUILD_VERSION" -BuildNumber "$env:BUILD_NUMBER"
+
+      - name: Canonicalize Setup installer name
+        working-directory: source
+        shell: pwsh
+        run: |
+          $exes = @(Get-ChildItem -LiteralPath "apps\fastfast_client\build\installer" -Filter "*.exe" -File)
+          if ($exes.Count -ne 1) { throw "Expected exactly 1 installer exe in apps/fastfast_client/build/installer, found $($exes.Count)" }
+          Move-Item -LiteralPath $exes[0].FullName -Destination "apps\fastfast_client\build\installer\fastfree_setup_installer.exe" -Force
+
+      # Worckspass/ERP ship the same way as Setup: Flet Windows build, then a
+      # single-file Inno Setup installer compiled from tools/<app>/installer.iss
+      # (copied into the app dir as installer.iss.tmp-ci, like build-windows.ps1).
+      - name: Build Worckspass and ERP installers
+        working-directory: source
+        env:
+          BUILD_VERSION: ${{ needs.meta.outputs.build_version }}
+          BUILD_NUMBER: ${{ needs.meta.outputs.build_number }}
+        shell: pwsh
+        run: |
+          $env:PYTHONUTF8 = "1"
+          $isccCandidates = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "$env:ProgramData\Inno Setup 6\ISCC.exe", "${env:ProgramFiles}\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") | Where-Object { $_ -and (Test-Path -LiteralPath $_) }
+          $iscc = $isccCandidates | Select-Object -First 1
+          if (-not $iscc) { throw "ISCC.exe not found (looked in LOCALAPPDATA, ProgramData, ProgramFiles, ProgramFiles(x86) under 'Inno Setup 6'). The Ensure Inno Setup step above should have installed it." }
+          Write-Host "ISCC: $iscc"
+          $canonicalNames = @{ "fastfree_worckspass" = "fastfree_worckspass_installer.exe"; "fastfree_erp" = "fastfree_erp_installer.exe" }
+          foreach ($app in @("fastfree_worckspass", "fastfree_erp")) {
+            Push-Location "apps/$app"
+            try {
+              uv run flet build windows --yes --build-version "$env:BUILD_VERSION" --build-number "$env:BUILD_NUMBER"
+              if ($LASTEXITCODE -ne 0) { throw "flet build windows failed for $app with exit code $LASTEXITCODE" }
+              $exeCandidates = @(Get-ChildItem -LiteralPath "build\windows" -Filter "*.exe" -File)
+              if ($exeCandidates.Count -eq 0) { throw "No exe found at the top level of apps/$app/build/windows" }
+              $appHyphen = $app -replace '_', '-'
+              $builtExe = $exeCandidates | Where-Object { $_.Name -like "*$app*" -or $_.Name -like "*$appHyphen*" } | Select-Object -First 1
+              if (-not $builtExe) { $builtExe = $exeCandidates[0] }
+              Write-Host "Built exe ($app): $($builtExe.FullName)"
+              Copy-Item -LiteralPath "..\..\tools\$app\installer.iss" -Destination "installer.iss.tmp-ci" -Force
+              try {
+                $isccArgs = @()
+                $isccArgs += "/DMyAppVersion=$env:BUILD_VERSION"
+                $isccArgs += "/DAppExeName=$($builtExe.Name)"
+                $isccArgs += "installer.iss.tmp-ci"
+                & $iscc @isccArgs
+                if ($LASTEXITCODE -ne 0) { throw "ISCC failed for $app with exit code $LASTEXITCODE" }
+              }
+              finally {
+                Remove-Item -LiteralPath "installer.iss.tmp-ci" -Force -ErrorAction SilentlyContinue
+              }
+              $installers = @(Get-ChildItem -LiteralPath "build\installer" -Filter "*.exe" -File)
+              if ($installers.Count -ne 1) { throw "Expected exactly 1 installer exe in apps/$app/build/installer, found $($installers.Count)" }
+              Move-Item -LiteralPath $installers[0].FullName -Destination (Join-Path "build\installer" $canonicalNames[$app]) -Force
+            }
+            finally {
+              Pop-Location
+            }
+          }
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: windows-${{ needs.meta.outputs.release_tag }}
+          path: |
+            source/apps/fastfast_client/build/installer/fastfree_setup_installer.exe
+            source/apps/fastfree_worckspass/build/installer/fastfree_worckspass_installer.exe
+            source/apps/fastfree_erp/build/installer/fastfree_erp_installer.exe
+          if-no-files-found: error
+
+  publish:
+    needs: [meta, build-apk, build-windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    environment: production
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          merge-multiple: true
+          path: dist
+
+      - name: Verify canonical release files
+        shell: bash
+        run: |
+          missing=0
+          for f in fastfree_worckspass.apk fastfree_setup.apk fastfree_erp.apk fastfree_worckspass_installer.exe fastfree_setup_installer.exe fastfree_erp_installer.exe; do
+            if [ ! -f "dist/$f" ]; then
+              echo "::error::Missing canonical release file: dist/$f"
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            echo "::error::Canonical release set is incomplete; refusing to publish."
+            exit 1
+          fi
+          ls -l dist
+
+      - name: Checksums and listing
+        env:
+          BUILD_NUMBER: ${{ needs.meta.outputs.build_number }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+
+          files = [
+              "fastfree_erp.apk",
+              "fastfree_erp_installer.exe",
+              "fastfree_setup.apk",
+              "fastfree_setup_installer.exe",
+              "fastfree_worckspass.apk",
+              "fastfree_worckspass_installer.exe",
+          ]
+          build_number = int(os.environ["BUILD_NUMBER"])
+          checksums = {}
+          lines = []
+          for name in sorted(files):
+              path = os.path.join("dist", name)
+              digest = hashlib.sha256()
+              with open(path, "rb") as fh:
+                  for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                      digest.update(chunk)
+              hex_digest = digest.hexdigest()
+              checksums[name] = {
+                  "sha256": hex_digest,
+                  "size": os.path.getsize(path),
+                  "versionCode": build_number if name.endswith(".apk") else None,
+              }
+              lines.append(f"{hex_digest}  {name}\n")
+          with open("dist/SHA256SUMS.txt", "w", encoding="utf-8", newline="\n") as fh:
+              fh.write("".join(lines))
+          with open("dist/checksums.json", "w", encoding="utf-8", newline="\n") as fh:
+              fh.write(json.dumps(checksums, indent=2, sort_keys=True) + "\n")
+          print("".join(lines))
+          PY
+          cat dist/SHA256SUMS.txt
+          cat dist/checksums.json
+
+      - name: Upload checksums artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: checksums-${{ needs.meta.outputs.release_tag }}
+          path: |
+            dist/checksums.json
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+      # Same-repo publish: the workflow runs in the public releases repo, so
+      # the workflow GITHUB_TOKEN (contents: write above) is sufficient.
+      - name: Create release in this repo
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.meta.outputs.release_tag }}
+          PRERELEASE: ${{ needs.meta.outputs.prerelease }}
+        shell: bash
+        run: |
+          args=(--repo "$REPOSITORY" --title "FastFree $RELEASE_TAG" --generate-notes)
+          if [ "$PRERELEASE" = "true" ]; then args+=(--prerelease); fi
+          gh release create "$RELEASE_TAG" "${args[@]}" \
+            dist/fastfree_worckspass.apk \
+            dist/fastfree_setup.apk \
+            dist/fastfree_erp.apk \
+            dist/fastfree_worckspass_installer.exe \
+            dist/fastfree_setup_installer.exe \
+            dist/fastfree_erp_installer.exe \
+            dist/SHA256SUMS.txt \
+            dist/checksums.json
+
+  # Pages source must be set to "GitHub Actions" once in this repo's Settings
+  # (Settings > Pages > Source) before this job can deploy. This workflow does
+  # not change repository settings.
+  publish-pages:
+    needs: [meta, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: public
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: checksums-${{ needs.meta.outputs.release_tag }}
+          path: checksums
+
+      - name: Generate Pages site from landing template
+        env:
+          RELEASE_TAG: ${{ needs.meta.outputs.release_tag }}
+          VERSION: ${{ needs.meta.outputs.version }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import html
+          import json
+          import os
+          import pathlib
+          import re
+
+          template = pathlib.Path("public/landing/index.html").read_text(encoding="utf-8")
+          checksums = json.loads(pathlib.Path("checksums/checksums.json").read_text(encoding="utf-8"))
+          rows = []
+          for name in sorted(checksums):
+              sha_raw = checksums[name]["sha256"]
+              if not re.fullmatch(r"[0-9a-f]{64}", sha_raw):
+                  raise SystemExit(f"Invalid sha256 for {name!r}: must be 64 lowercase hex chars")
+              sha = html.escape(sha_raw, quote=True)
+              safe_name = html.escape(name, quote=True)
+              rows.append(
+                  f'<tr><td dir="ltr"><code>{safe_name}</code></td>'
+                  f'<td dir="ltr"><code class="hash">{sha}</code> '
+                  f'<button type="button" class="copy-btn" data-hash="{sha}">نسخ</button></td></tr>'
+              )
+          site = (
+              template
+              .replace("__TAG__", html.escape(os.environ["RELEASE_TAG"], quote=True))
+              .replace("__VERSION__", html.escape(os.environ["VERSION"], quote=True))
+              .replace("__CHECKSUMS_ROWS__", "\n".join(rows))
+          )
+          out = pathlib.Path("site")
+          out.mkdir(exist_ok=True)
+          (out / "index.html").write_text(site, encoding="utf-8")
+          print(f"Generated site/index.html ({len(site)} chars, {len(rows)} checksum rows)")
+          PY
+
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
+        with:
+          path: site
+
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
