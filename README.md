@@ -14,6 +14,7 @@ themselves (as GitHub Release assets).
 ```text
 fastfree_releases/
 |-- .github/workflows/release.yml   # Build and Release (lives HERE)
+|-- .github/workflows/poll.yml      # 15-min poller: watches the private repo
 |-- landing/index.html              # Download landing-page template (Arabic, RTL)
 `-- README.md                       # This file
 ```
@@ -22,10 +23,10 @@ fastfree_releases/
 
 ```text
 private FastFreeCloud/fastfree              this repo (fastfree_releases)
-----------------------------------          --------------------------------------
-push to master / v* tag
-  -> .github/workflows/dispatch-release.yml
-     sends repository_dispatch  -------->  .github/workflows/release.yml
+(code only — no workflow files there)       --------------------------------------
+push to master / v* tag                     poll.yml (every 15 min) checks the
+  ^                                         private repo and dispatches:
+  |                                         release.yml
                                             1. meta: validate version / prerelease /
                                                source pin (fail-closed)
                                             2. build-apk (Ubuntu + Devbox):
@@ -40,11 +41,15 @@ push to master / v* tag
                                                with the tag + checksums, deploy to Pages
 ```
 
-There is intentionally **no `push` trigger** in this repo: releases start
-only from the private repo's dispatcher, or from a manual
-`workflow_dispatch` here (optionally choosing version / prerelease /
-source ref). An empty version produces a prerelease `build-<number>` tag;
-a `vX.Y.Z` version produces a stable `vX.Y.Z` release.
+There is intentionally **no `push` trigger** in this repo, and the private
+repo contains **no workflow files at all** (code only). Releases start here:
+automatically from `poll.yml` (every 15 minutes it checks the private
+`master` SHA and `v*` tags, and dispatches `release.yml` only when
+something is new — state is kept as `built-src-<sha>` / `try-src-<sha>-<n>`
+marker tags in this repo, with a 3-attempt cap per commit), or manually via
+`workflow_dispatch` (optionally choosing version / prerelease / source
+ref). An empty version produces a prerelease `build-<number>` tag; a
+`vX.Y.Z` version produces a stable `vX.Y.Z` release.
 
 ## Assets per release
 
@@ -104,5 +109,6 @@ cannot deploy, and this README does not claim Pages is enabled.
 
 ## Source code
 
-Private: `FastFreeCloud/fastfree` (Flet/Python apps + Dart/Dox backend).
-This public repo receives binaries only — never source, secrets, or tokens.
+Private: `FastFreeCloud/fastfree` (Flet/Python apps + Dart/Dox backend) —
+code only, no workflow files. This public repo receives binaries only —
+never source, secrets, or tokens.

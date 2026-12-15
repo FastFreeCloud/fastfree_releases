@@ -4,8 +4,11 @@ name: Build and Release
 # Application source stays private in FastFreeCloud/fastfree and is checked out
 # read-only with the SOURCE_READ_TOKEN secret (fine-grained Contents: read on
 # FastFreeCloud/fastfree only; secret value is never printed here).
-# The private repo only dispatches ("repository_dispatch") into this workflow.
-# There is intentionally NO push trigger here, to avoid loops/drift.
+# The private repo contains code only (no workflow files). Releases start
+# here by manual workflow_dispatch, or automatically from poll.yml in this
+# repo, which periodically checks the private repo for a new master SHA /
+# v* tag and dispatches this workflow. There is intentionally NO push
+# trigger here, to avoid loops/drift.
 on:
   workflow_dispatch:
     inputs:
@@ -22,14 +25,11 @@ on:
         description: "Private source branch/tag to build (default: master)"
         required: false
         type: string
-  repository_dispatch:
-    types: [fastfree-release]
-
 permissions:
   contents: read
 
 concurrency:
-  group: fastfree-release-${{ inputs.version || github.event.client_payload.version || github.run_id }}
+  group: fastfree-release-${{ inputs.version || inputs.source_ref || github.run_id }}
   cancel-in-progress: false
 
 jobs:
@@ -58,36 +58,22 @@ jobs:
 
       - id: meta
         env:
-          EVENT_NAME: ${{ github.event_name }}
           INPUT_VERSION: ${{ inputs.version }}
           INPUT_PRERELEASE: ${{ inputs.prerelease }}
           INPUT_SOURCE_REF: ${{ inputs.source_ref }}
-          PAYLOAD_VERSION: ${{ github.event.client_payload.version }}
-          PAYLOAD_PRERELEASE: ${{ github.event.client_payload.prerelease }}
-          PAYLOAD_SOURCE_REF: ${{ github.event.client_payload.source_ref }}
-          PAYLOAD_SOURCE_SHA: ${{ github.event.client_payload.source_sha }}
           RUN_NUMBER: ${{ github.run_number }}
         shell: bash
         run: |
-          version_raw=""
-          prerelease_raw=""
-          source_ref=""
+          # All values arrive via env: only (workflow_dispatch inputs; the
+          # poller in this repo passes the private SHA through source_ref).
+          version_raw="$INPUT_VERSION"
+          prerelease_raw="$INPUT_PRERELEASE"
+          source_ref="$INPUT_SOURCE_REF"
           source_sha=""
-          if [ "$EVENT_NAME" = "repository_dispatch" ]; then
-            version_raw="$PAYLOAD_VERSION"
-            prerelease_raw="$PAYLOAD_PRERELEASE"
-            source_ref="$PAYLOAD_SOURCE_REF"
-            source_sha="$PAYLOAD_SOURCE_SHA"
-          else
-            version_raw="$INPUT_VERSION"
-            prerelease_raw="$INPUT_PRERELEASE"
-            source_ref="$INPUT_SOURCE_REF"
-            source_sha=""
-          fi
           # Payload prerelease arrives as the string 'true'/'false'; normalize case.
           prerelease_raw=$(printf '%s' "$prerelease_raw" | tr '[:upper:]' '[:lower:]')
           # Fail-closed validation FIRST (all values arrive via env: only;
-          # repository_dispatch payload and workflow_dispatch inputs alike).
+          # identical rules for manual dispatch and poller dispatch).
           if [ "$prerelease_raw" != "true" ] && [ "$prerelease_raw" != "false" ]; then
             echo "::error::Invalid prerelease value: must be exactly 'true' or 'false'"
             exit 1
@@ -501,6 +487,23 @@ jobs:
             dist/fastfree_erp_installer.exe \
             dist/SHA256SUMS.txt \
             dist/checksums.json
+
+      # Marker for poll.yml (this repo): when the build was pinned to a full
+      # private source SHA (source_ref is a 40-hex SHA), record
+      # built-src-<sha> so the poller does not rebuild the same commit.
+      # Tag builds rely on the release tag itself as their marker.
+      - name: Record built source marker tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          SOURCE_REF_META: ${{ needs.meta.outputs.source_ref }}
+        shell: bash
+        run: |
+          if [[ "$SOURCE_REF_META" =~ ^[0-9a-f]{40}$ ]]; then
+            gh api --method POST "repos/$REPOSITORY/git/refs" -f ref="refs/tags/built-src-$SOURCE_REF_META" -f sha="$GITHUB_SHA" || echo "::warning::Marker tag built-src-$SOURCE_REF_META already exists or could not be created (non-fatal)."
+          else
+            echo "No source SHA marker needed for ref: $SOURCE_REF_META"
+          fi
 
   # Pages source must be set to "GitHub Actions" once in this repo's Settings
   # (Settings > Pages > Source) before this job can deploy. This workflow does

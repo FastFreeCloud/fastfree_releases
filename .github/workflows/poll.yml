@@ -1,0 +1,97 @@
+name: Poll Private Source
+
+# This poller lives ONLY in this public repo. The private source repo
+# (FastFreeCloud/fastfree) contains code only — no workflow files.
+# Every 15 minutes (and on manual dispatch) this workflow checks the
+# private repo for a new master commit or a new v* tag and dispatches
+# release.yml here when something changed.
+#
+# State lives in THIS repo as tags (no state files, no state branch):
+#   built-src-<full private SHA>   created by release.yml after a
+#                                  successful SHA-pinned build
+#   try-src-<full private SHA>-<n> created here before dispatching a
+#                                  master build (attempt cap = 3)
+# Stable v* tags are detected via the public Release itself.
+# All secret values arrive via env: only and are used as "$VAR".
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fastfree-poll
+  cancel-in-progress: false
+
+jobs:
+  poll:
+    runs-on: ubuntu-latest
+    # contents: write = create try-src-* marker tags in THIS repo only.
+    # actions: write  = dispatch release.yml in THIS repo only.
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Require SOURCE_READ_TOKEN secret
+        env:
+          SOURCE_READ_TOKEN: ${{ secrets.SOURCE_READ_TOKEN }}
+        shell: bash
+        run: |
+          if [ -z "$SOURCE_READ_TOKEN" ]; then
+            echo "::error::SOURCE_READ_TOKEN secret is required in this public repo (fine-grained Contents:read on FastFreeCloud/fastfree only)"
+            exit 1
+          fi
+
+      - name: Check private source and dispatch release build if needed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_READ_TOKEN: ${{ secrets.SOURCE_READ_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          PRIVATE_REPO: FastFreeCloud/fastfree
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          master_sha=$(GH_TOKEN="$SOURCE_READ_TOKEN" gh api "repos/$PRIVATE_REPO/commits/master" --jq .sha)
+          public_tags=$(gh api "repos/$REPOSITORY/tags?per_page=100" --jq '.[].name')
+
+          has_tag() {
+            printf '%s\n' "$public_tags" | grep -qx "$1"
+          }
+
+          # 1) Stable v* tags first (oldest unbuilt first, one per cycle).
+          private_tags=$(GH_TOKEN="$SOURCE_READ_TOKEN" gh api "repos/$PRIVATE_REPO/tags?per_page=100" --jq '.[].name' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V || true)
+          for tag in $private_tags; do
+            if gh release view "$tag" --repo "$REPOSITORY" >/dev/null 2>&1; then
+              continue
+            fi
+            version="${tag#v}"
+            echo "Dispatching stable release $tag (source_ref=$tag)"
+            gh workflow run release.yml --repo "$REPOSITORY" -f version="$version" -f prerelease=false -f source_ref="$tag"
+            exit 0
+          done
+
+          # 2) Master tip already tagged? The stable path above owns it.
+          for tag in $private_tags; do
+            tag_sha=$(GH_TOKEN="$SOURCE_READ_TOKEN" gh api "repos/$PRIVATE_REPO/commits/$tag" --jq .sha)
+            if [ "$tag_sha" = "$master_sha" ]; then
+              echo "Private master is already $tag; nothing to dispatch."
+              exit 0
+            fi
+          done
+
+          # 3) Master build: skip if built, cap attempts at 3 per SHA.
+          if has_tag "built-src-$master_sha"; then
+            echo "Private master $master_sha already built (marker tag present)."
+            exit 0
+          fi
+          try_count=$(printf '%s\n' "$public_tags" | grep -c "^try-src-$master_sha-" || true)
+          if [ "$try_count" -ge 3 ]; then
+            echo "::warning::Build attempts exhausted for $master_sha (3 tries, no marker). Manual workflow_dispatch in this repo remains available."
+            exit 0
+          fi
+          gh api --method POST "repos/$REPOSITORY/git/refs" -f ref="refs/tags/try-src-$master_sha-$((try_count + 1))" -f sha="$GITHUB_SHA"
+          echo "Dispatching prerelease build for private master $master_sha"
+          gh workflow run release.yml --repo "$REPOSITORY" -f prerelease=true -f source_ref="$master_sha"
