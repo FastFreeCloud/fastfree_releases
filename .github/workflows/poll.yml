@@ -62,17 +62,35 @@ jobs:
             printf '%s\n' "$public_tags" | grep -qx "$1"
           }
 
-          # 1) Stable v* tags first (oldest unbuilt first, one per cycle).
+          # 1) Stable v* tags first: among tags with no public Release here,
+          # dispatch ONLY the one with the newest commit date (one per cycle).
+          # Version sorting is wrong for this repo: historic Aug-2026 tags
+          # v1.0.0 and v1.0.2..v1.0.55 point at old Quasar-era trees
+          # (apps/fastfree_backend etc., ancestors of current HEAD), while
+          # v1.0.1 (2026-12-15) was re-pointed at the current app structure.
+          # Oldest-first dispatched v1.0.0 (no apps/fastfast_client);
+          # highest-version would dispatch v1.0.55 (old tree). Newest commit
+          # date selects v1.0.1 today and each future stable tag in turn.
           private_tags=$(GH_TOKEN="$SOURCE_READ_TOKEN" gh api "repos/$PRIVATE_REPO/tags?per_page=100" --jq '.[].name' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V || true)
+          best_tag=""
+          best_date=""
           for tag in $private_tags; do
             if gh release view "$tag" --repo "$REPOSITORY" >/dev/null 2>&1; then
               continue
             fi
-            version="${tag#v}"
-            echo "Dispatching stable release $tag (source_ref=$tag)"
-            gh workflow run release.yml --repo "$REPOSITORY" -f version="$version" -f prerelease=false -f source_ref="$tag"
-            exit 0
+            tag_date=$(GH_TOKEN="$SOURCE_READ_TOKEN" gh api "repos/$PRIVATE_REPO/commits/$tag" --jq '.commit.committer.date' || true)
+            echo "Unreleased stable tag $tag commit_date=$tag_date"
+            if [ -z "$best_date" ] || [[ "$tag_date" > "$best_date" ]]; then
+              best_date="$tag_date"
+              best_tag="$tag"
+            fi
           done
+          if [ -n "$best_tag" ]; then
+            version="${best_tag#v}"
+            echo "Dispatching stable release $best_tag (source_ref=$best_tag, commit_date=$best_date)"
+            gh workflow run release.yml --repo "$REPOSITORY" -f version="$version" -f prerelease=false -f source_ref="$best_tag"
+            exit 0
+          fi
 
           # 2) Master tip already tagged? The stable path above owns it.
           for tag in $private_tags; do

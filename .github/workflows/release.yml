@@ -122,7 +122,18 @@ jobs:
       contents: read
     environment: fastfree
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # This repo itself FIRST (workspace root): devbox.json + devbox.lock +
+      # devbox.d/ live here and every Devbox step below assumes them at
+      # $GITHUB_WORKSPACE. Without this checkout the install action fails
+      # with "no devbox.json found in .". (Same two-checkout pattern as
+      # build-windows, which already checks out both repos.)
+      - name: Check out release repo (devbox project at workspace root)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Check out private source (read-only, into source/)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: FastFreeCloud/fastfree
           ref: ${{ needs.meta.outputs.source_sha || needs.meta.outputs.source_ref }}
