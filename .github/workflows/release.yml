@@ -129,12 +129,12 @@ jobs:
       # with "no devbox.json found in .". (Same two-checkout pattern as
       # build-windows, which already checks out both repos.)
       - name: Check out release repo (devbox project at workspace root)
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Check out private source (read-only, into source/)
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: FastFreeCloud/fastfree
           ref: ${{ needs.meta.outputs.source_sha || needs.meta.outputs.source_ref }}
@@ -384,7 +384,7 @@ jobs:
       contents: read
     environment: fastfree
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: FastFreeCloud/fastfree
           ref: ${{ needs.meta.outputs.source_sha || needs.meta.outputs.source_ref }}
@@ -392,7 +392,7 @@ jobs:
           path: source
           persist-credentials: false
 
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: release-repo
           persist-credentials: false
