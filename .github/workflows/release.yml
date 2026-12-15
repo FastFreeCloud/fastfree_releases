@@ -260,7 +260,8 @@ jobs:
             echo "::error::Expected exactly 1 APK in source/apps/fastfree_worckspass/build/apk, found ${#apks[@]}"
             exit 1
           fi
-          mv "${apks[0]}" "source/apps/fastfree_worckspass/build/apk/fastfree_worckspass.apk"
+          dest="source/apps/fastfree_worckspass/build/apk/fastfree_worckspass.apk"
+          if [ "${apks[0]}" != "$dest" ]; then mv "${apks[0]}" "$dest"; fi
 
       - name: Build FastFree Setup APK
         env:
@@ -287,7 +288,8 @@ jobs:
             echo "::error::Expected exactly 1 APK in source/apps/fastfast_client/build/apk, found ${#apks[@]}"
             exit 1
           fi
-          mv "${apks[0]}" "source/apps/fastfast_client/build/apk/fastfree_setup.apk"
+          dest="source/apps/fastfast_client/build/apk/fastfree_setup.apk"
+          if [ "${apks[0]}" != "$dest" ]; then mv "${apks[0]}" "$dest"; fi
 
       - name: Build ERP APK
         env:
@@ -314,7 +316,8 @@ jobs:
             echo "::error::Expected exactly 1 APK in source/apps/fastfree_erp/build/apk, found ${#apks[@]}"
             exit 1
           fi
-          mv "${apks[0]}" "source/apps/fastfree_erp/build/apk/fastfree_erp.apk"
+          dest="source/apps/fastfree_erp/build/apk/fastfree_erp.apk"
+          if [ "${apks[0]}" != "$dest" ]; then mv "${apks[0]}" "$dest"; fi
 
       # Signer verification: FAIL-CLOSED on stable releases — every canonical
       # APK must verify with apksigner and all three must carry the SAME
