@@ -96,6 +96,7 @@ jobs:
             echo "::error::Invalid source_ref: must be master, a vX.Y.Z tag, or a 40-character SHA"
             exit 1
           fi
+          if [[ "$source_ref" =~ ^[0-9a-f]{40}$ ]]; then source_sha="$source_ref"; fi
           # Normalize version: strip an optional leading v.
           version="${version_raw#v}"
           if [ -z "$version" ]; then
@@ -532,6 +533,10 @@ jobs:
       - name: Checksums and listing
         env:
           BUILD_NUMBER: ${{ needs.meta.outputs.build_number }}
+          RELEASE_TAG: ${{ needs.meta.outputs.release_tag }}
+          BUILD_VERSION: ${{ needs.meta.outputs.build_version }}
+          SOURCE_SHA: ${{ needs.meta.outputs.source_sha }}
+          REPOSITORY: ${{ github.repository }}
         shell: bash
         run: |
           python3 - <<'PY'
@@ -567,10 +572,37 @@ jobs:
               fh.write("".join(lines))
           with open("dist/checksums.json", "w", encoding="utf-8", newline="\n") as fh:
               fh.write(json.dumps(checksums, indent=2, sort_keys=True) + "\n")
+          release_tag = os.environ["RELEASE_TAG"]
+          build_version = os.environ["BUILD_VERSION"]
+          repository = os.environ.get("REPOSITORY", "FastFreeCloud/fastfree_releases")
+          def asset_url(filename):
+              return f"https://github.com/{repository}/releases/download/{release_tag}/{filename}"
+          def app_entry(name, apk, exe):
+              return {
+                  "name": name,
+                  "version": build_version,
+                  "version_code": build_number,
+                  "mandatory": False,
+                  "release_notes": "",
+                  "android": {"url": asset_url(apk), "sha256": checksums[apk]["sha256"]},
+                  "windows": {"url": asset_url(exe), "sha256": checksums[exe]["sha256"]},
+              }
+          manifest = {
+              "schema_version": 1,
+              "applications": {
+                  "fastfree_worckspass": app_entry("FastFree Worckspass", "fastfree_worckspass.apk", "fastfree_worckspass_installer.exe"),
+                  "fastfree_setup": app_entry("FastFree Setup", "fastfree_setup.apk", "fastfree_setup_installer.exe"),
+                  "fastfree_erp": app_entry("FastFree ERP", "fastfree_erp.apk", "fastfree_erp_installer.exe"),
+              },
+          }
+          with open("dist/manifest.json", "w", encoding="utf-8", newline="\n") as fh:
+              fh.write(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
           print("".join(lines))
+          print(json.dumps(manifest, indent=2, sort_keys=True))
           PY
           cat dist/SHA256SUMS.txt
           cat dist/checksums.json
+          cat dist/manifest.json
 
       - name: Upload checksums artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -578,6 +610,7 @@ jobs:
           name: checksums-${{ needs.meta.outputs.release_tag }}
           path: |
             dist/checksums.json
+            dist/manifest.json
             dist/SHA256SUMS.txt
           if-no-files-found: error
 
@@ -601,7 +634,8 @@ jobs:
             dist/fastfree_setup_installer.exe \
             dist/fastfree_erp_installer.exe \
             dist/SHA256SUMS.txt \
-            dist/checksums.json
+            dist/checksums.json \
+            dist/manifest.json
 
       # Marker for poll.yml (this repo): when the build was pinned to a full
       # private source SHA (source_ref is a 40-hex SHA), record
