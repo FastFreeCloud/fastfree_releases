@@ -271,7 +271,7 @@ else {
 Write-Host ''
 Write-Host '[4/7] Building the Windows app with Flet...'
 
-$fletArgs = @('run', 'flet', 'build', 'windows')
+$fletArgs = @('run', 'flet', 'build', 'windows', '--yes')
 if (-not [string]::IsNullOrWhiteSpace($BuildVersion)) {
     $fletArgs += '--build-version'
     $fletArgs += $BuildVersion
