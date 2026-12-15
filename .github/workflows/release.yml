@@ -156,7 +156,7 @@ jobs:
           devbox-version: "0.23.0"
           enable-cache: "true"
 
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/Android/sdk
@@ -172,7 +172,7 @@ jobs:
       # below absorb remaining transient failures. The key is intentionally
       # stable (Gradle deps come from the Flet-generated Android project,
       # not from lockfiles in this repo); restore-keys keeps it warm.
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.gradle/caches
