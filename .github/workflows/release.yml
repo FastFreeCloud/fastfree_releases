@@ -4,6 +4,10 @@ name: Build and Release
 # Application source stays private in FastFreeCloud/fastfree and is checked out
 # read-only with the SOURCE_READ_TOKEN secret (fine-grained Contents: read on
 # FastFreeCloud/fastfree only; secret value is never printed here).
+# The Devbox project (devbox.json + devbox.lock + devbox.d/) lives in THIS
+# repo and installs the APK build toolchain; the apps are built from the
+# read-only source/ checkout below. Keep its lockfile in sync with the
+# private repo's devbox.lock when toolchains change.
 # The private repo contains code only (no workflow files). Releases start
 # here by manual workflow_dispatch, or automatically from poll.yml in this
 # repo, which periodically checks the private repo for a new master SHA /
@@ -124,9 +128,17 @@ jobs:
           path: source
           persist-credentials: false
 
+      # The Devbox project lives in THIS repo (workspace root): devbox.json
+      # references devbox-secrets.env via env_from, which is git-ignored and
+      # absent in CI. Devbox >=0.18.2 only warns and continues; touching an
+      # empty file keeps CI logs clean (the empty file never leaves the runner).
+      - name: Touch empty env_from file (silences benign Devbox warning in CI)
+        shell: bash
+        run: touch devbox-secrets.env
+
       - uses: jetify-com/devbox-install-action@05e954310554b6122a26b4880d69937f61b1eb2e # v0.16.0
         with:
-          project-path: source
+          project-path: "."
           devbox-version: "0.23.0"
           enable-cache: "true"
 
@@ -137,7 +149,7 @@ jobs:
             ~/java
             ~/flutter
             ~/.cache/uv
-          key: flet-tools-${{ hashFiles('source/devbox.lock', 'source/apps/*/uv.lock') }}
+          key: flet-tools-${{ hashFiles('devbox.lock', 'devbox.json', 'devbox.d/fastfree/plugin.json', 'source/apps/*/uv.lock') }}
 
       # Signing is fail-closed on stable (tag) releases: ONE shared keystore
       # signs all three APKs (single secret set below; secret NAMES only here,
@@ -188,14 +200,15 @@ jobs:
       # --build-version/--build-number are explicit in the workflow and stay in
       # tag lockstep across all three apps; the Devbox install step above keeps
       # environment parity with local dev.
-      # `devbox run --config <dir>` points at the checked-out private source;
-      # devbox runs the command from that project root, hence the inner `cd`.
+      # `devbox run --config <dir>` points at THIS repo's Devbox project
+      # (workspace root); devbox runs the command from that project root,
+      # hence the inner `cd source/apps/...` into the checked-out source.
       - name: Build Worckspass APK
         env:
           BUILD_VERSION: ${{ needs.meta.outputs.build_version }}
           BUILD_NUMBER: ${{ needs.meta.outputs.build_number }}
         shell: bash
-        run: devbox run --config "$GITHUB_WORKSPACE/source" -- bash -c 'cd apps/fastfree_worckspass && uv run flet build apk --yes --build-version "$BUILD_VERSION" --build-number "$BUILD_NUMBER"'
+        run: devbox run --config "$GITHUB_WORKSPACE" -- bash -c 'cd source/apps/fastfree_worckspass && uv run flet build apk --yes --build-version "$BUILD_VERSION" --build-number "$BUILD_NUMBER"'
 
       - name: Canonicalize Worckspass APK name
         shell: bash
@@ -213,7 +226,7 @@ jobs:
           BUILD_VERSION: ${{ needs.meta.outputs.build_version }}
           BUILD_NUMBER: ${{ needs.meta.outputs.build_number }}
         shell: bash
-        run: devbox run --config "$GITHUB_WORKSPACE/source" -- bash -c 'cd apps/fastfast_client && uv run flet build apk --yes --build-version "$BUILD_VERSION" --build-number "$BUILD_NUMBER"'
+        run: devbox run --config "$GITHUB_WORKSPACE" -- bash -c 'cd source/apps/fastfast_client && uv run flet build apk --yes --build-version "$BUILD_VERSION" --build-number "$BUILD_NUMBER"'
 
       - name: Canonicalize Setup APK name
         shell: bash
@@ -231,7 +244,7 @@ jobs:
           BUILD_VERSION: ${{ needs.meta.outputs.build_version }}
           BUILD_NUMBER: ${{ needs.meta.outputs.build_number }}
         shell: bash
-        run: devbox run --config "$GITHUB_WORKSPACE/source" -- bash -c 'cd apps/fastfree_erp && uv run flet build apk --yes --build-version "$BUILD_VERSION" --build-number "$BUILD_NUMBER"'
+        run: devbox run --config "$GITHUB_WORKSPACE" -- bash -c 'cd source/apps/fastfree_erp && uv run flet build apk --yes --build-version "$BUILD_VERSION" --build-number "$BUILD_NUMBER"'
 
       - name: Canonicalize ERP APK name
         shell: bash

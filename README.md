@@ -15,6 +15,8 @@ themselves (as GitHub Release assets).
 fastfree_releases/
 |-- .github/workflows/release.yml   # Build and Release (lives HERE)
 |-- .github/workflows/poll.yml      # 15-min poller: watches the private repo
+|-- devbox.json + devbox.lock       # Devbox project (APK build toolchain)
+|-- devbox.d/fastfree/              # Devbox plugin (packages + services)
 |-- landing/index.html              # Download landing-page template (Arabic, RTL)
 `-- README.md                       # This file
 ```
@@ -30,8 +32,9 @@ push to master / v* tag                     poll.yml (every 15 min) checks the
                                             1. meta: validate version / prerelease /
                                                source pin (fail-closed)
                                             2. build-apk (Ubuntu + Devbox):
-                                               checkout private source read-only
-                                               (source/), build 3 APKs, canonical names
+                                               Devbox project in this repo installs
+                                               the toolchain; checkout private source
+                                               read-only (source/), build 3 APKs
                                             3. build-windows (Windows):
                                                3 Inno Setup installers, canonical names
                                             4. publish: verify the 6 canonical files,

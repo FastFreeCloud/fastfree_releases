@@ -1,0 +1,133 @@
+{
+    "$schema":  "https://raw.githubusercontent.com/jetify-com/devbox/0.23.0/.schema/devbox-plugin.schema.json",
+    "name":  "fastfree",
+    "version":  "1.0.0",
+    "description":  "fastfree_worckspass (FastFree) unified plugin - shared tooling, Dox/Dart backend, and Flet/Python mobile (single source of truth)",
+    "packages":  {
+                     "git":  "latest",
+                     "gh":  "latest",
+                     "opencode":  "latest",
+                     "curl":  "latest",
+                     "unzip":  "latest",
+                     "process-compose":  "latest",
+                     "dart":  "latest",
+                     "sqlite":  {
+                                    "version":  "latest",
+                                    "outputs":  [
+                                                    "bin",
+                                                    "out"
+                                                ]
+                                },
+                     "python":  "3.12",
+                     "uv":  "latest"
+                 },
+    "env":  {
+                "OPENCODE_PORT":  "4096",
+                "APP_PORT":  "8080",
+                "DB_CONNECTION":  "sqlite",
+                "DB_NAME":  "db/fastfree_dox_backend.sqlite",
+                "FASTFREE_API_URL":  "http://host.docker.internal:8088"
+            },
+    "create_files":  {
+                         "{{ .Virtenv }}/process-compose.yaml":  "process-compose.yaml"
+                     },
+    "shell":  {
+                  "scripts":  {
+                                  "backend:setup":  [
+                                                        "cd apps/fastfree_worckspass/extensions/dox_backend \u0026\u0026 dart pub get"
+                                                    ],
+                                  "backend:migrate":  [
+                                                          "cd apps/fastfree_worckspass/extensions/dox_backend \u0026\u0026 DB_CONNECTION=${DB_CONNECTION:-sqlite} DB_NAME=${DB_NAME:-db/fastfree_dox_backend.sqlite} dart run bin/migrate.dart run"
+                                                      ],
+                                  "backend:analyze":  [
+                                                          "cd apps/fastfree_worckspass/extensions/dox_backend \u0026\u0026 dart analyze"
+                                                      ],
+                                  "backend:test":  [
+                                                       "cd apps/fastfree_worckspass/extensions/dox_backend \u0026\u0026 dart test"
+                                                   ],
+                                  "backend:dev":  [
+                                                      "cd apps/fastfree_worckspass/extensions/dox_backend \u0026\u0026 APP_PORT=${APP_PORT:-8080} DB_CONNECTION=${DB_CONNECTION:-sqlite} DB_NAME=${DB_NAME:-db/fastfree_dox_backend.sqlite} dart run bin/server.dart"
+                                                  ],
+                                  "backend:build":  [
+                                                        "mkdir -p apps/fastfree_worckspass/extensions/dox_backend/build apps/fastfree_worckspass/extensions/dox_backend/public",
+                                                        "cd apps/fastfree_worckspass/extensions/dox_backend \u0026\u0026 dart build cli -t bin/server.dart -o build \u0026\u0026 ln -sfn bundle/bin/server build/fastfree_dox_backend_server \u0026\u0026 ln -sfn ../../public build/bundle/public"
+                                                    ],
+                                  "backend:prod":  [
+                                                       "cd apps/fastfree_worckspass/extensions/dox_backend \u0026\u0026 if [ -x build/fastfree_dox_backend_server ]; then APP_PORT=${APP_PORT:-8080} DB_CONNECTION=${DB_CONNECTION:-sqlite} DB_NAME=${DB_NAME:-db/fastfree_dox_backend.sqlite} ./build/fastfree_dox_backend_server; else APP_PORT=${APP_PORT:-8080} DB_CONNECTION=${DB_CONNECTION:-sqlite} DB_NAME=${DB_NAME:-db/fastfree_dox_backend.sqlite} dart run bin/server.dart; fi"
+                                                   ],
+                                  "mobile:setup":  [
+                                                       "cd apps/fastfree_worckspass \u0026\u0026 uv sync"
+                                                   ],
+                                  "mobile:run":  [
+                                                     "cd apps/fastfree_worckspass \u0026\u0026 uv run flet run src/main.py"
+                                                 ],
+                                  "mobile:web":  [
+                                                     "cd apps/fastfree_worckspass \u0026\u0026 uv run flet run --web --host 0.0.0.0 --port 8585 src/main.py"
+                                                 ],
+                                  "mobile:test":  [
+                                                      "cd apps/fastfree_worckspass \u0026\u0026 uv run python -m compileall src"
+                                                  ],
+                                  "mobile:build-apk":  [
+                                                           "cd apps/fastfree_worckspass \u0026\u0026 uv run flet build apk"
+                                                       ],
+                                  "mobile:doctor":  [
+                                                        "uv --version \u0026\u0026 uv run --directory apps/fastfree_worckspass flet --version"
+                                                    ],
+                                  "tunnel:pinggy":  [
+                                                        "ssh -o StrictHostKeyChecking=accept-new -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -p 443 -R0:127.0.0.1:${PORT:-8585} free.pinggy.io"
+                                                    ],
+                                  "tunnel:web":  [
+                                                     "ssh -o StrictHostKeyChecking=accept-new -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -p 443 -R0:127.0.0.1:8585 free.pinggy.io"
+                                                 ],
+                                  "erp:setup":  [
+                                                    "cd apps/fastfree_erp \u0026\u0026 uv sync"
+                                                ],
+                                  "erp:analyze":  [
+                                                      "cd apps/fastfree_erp/extensions/dox_backend \u0026\u0026 dart analyze"
+                                                  ],
+                                  "erp:migrate":  [
+                                                      "cd apps/fastfree_erp/extensions/dox_backend \u0026\u0026 DB_CONNECTION=${DB_CONNECTION:-sqlite} DB_NAME=${ERP_DB_NAME:-db/fastfree_erp.sqlite} dart run bin/migrate.dart run"
+                                                  ],
+                                  "erp:test":  [
+                                                   "(cd apps/fastfree_erp \u0026\u0026 uv run pytest -q \u0026\u0026 uv run python -m compileall -q src)",
+                                                       "(cd apps/fastfree_erp/extensions/dox_backend \u0026\u0026 dart test)"
+                                               ],
+                                  "erp:backend":  [
+                                                      "cd apps/fastfree_erp/extensions/dox_backend \u0026\u0026 APP_ENV=${APP_ENV:-development} APP_KEY=${ERP_APP_KEY} APP_PORT=8081 DB_CONNECTION=${DB_CONNECTION:-sqlite} DB_NAME=${ERP_DB_NAME:-db/fastfree_erp.sqlite} dart run bin/server.dart"
+                                                  ],
+                                  "erp:run":  [
+                                                  "cd apps/fastfree_erp \u0026\u0026 FASTFREE_API_URL=http://127.0.0.1:8081 uv run flet run src/main.py"
+                                              ],
+                                  "erp:web":  [
+                                                  "cd apps/fastfree_erp \u0026\u0026 FASTFREE_API_URL=http://127.0.0.1:8081 uv run flet run --web --host 0.0.0.0 --port 8551 src/main.py"
+                                              ],
+                                  "erp:doctor":  [
+                                                     "uv --version \u0026\u0026 uv run --directory apps/fastfree_erp flet --version"
+                                                 ],
+                                  "erp:backup-db":  [
+                                                        "mkdir -p backups/mysql \u0026\u0026 STAMP=$(date +%Y%m%d_%H%M%S) \u0026\u0026 OUT=\"backups/mysql/${STAMP}.sql.gz\" \u0026\u0026 TMP=\"backups/mysql/${STAMP}.sql\" \u0026\u0026 DBH=${DB_HOST:-host.docker.internal} \u0026\u0026 DBP=${DB_PORT:-3306} \u0026\u0026 DBU=${DB_USERNAME:-fastfree_erp} \u0026\u0026 DBN=${ERP_DB_NAME:-fastfree_erp} \u0026\u0026 if command -v mysqldump >/dev/null 2>&1; then MYSQL_PWD=${DB_PASSWORD:-} mysqldump --single-transaction --skip-lock-tables -h\"$DBH\" -P\"$DBP\" -u\"$DBU\" \"$DBN\" > \"$TMP\"; elif docker info >/dev/null 2>&1; then MYSQL_PWD=${DB_PASSWORD:-} docker run --rm -e MYSQL_PWD mysql:8.4 mysqldump --single-transaction --skip-lock-tables -h\"$DBH\" -P\"$DBP\" -u\"$DBU\" \"$DBN\" > \"$TMP\"; else echo \"ERROR: no mysqldump and no reachable Docker daemon; install a MySQL client or run on the Docker host.\" >&2; exit 1; fi \u0026\u0026 gzip -c \"$TMP\" > \"$OUT\" \u0026\u0026 rm -f \"$TMP\" \u0026\u0026 echo \"Backup written: $OUT\""
+                                                    ],
+                                  "erp:restore-db":  [
+                                                         "F=${ERP_BACKUP_FILE:-} \u0026\u0026 if [ -z \"$F\" ] || [ ! -f \"$F\" ]; then echo \"Usage: ERP_BACKUP_FILE=backups/mysql/<file>.sql.gz devbox run erp:restore-db\" >&2; exit 1; fi \u0026\u0026 gunzip -t \"$F\" >/dev/null 2>&1 || { echo \"ERROR: $F is not a valid gzip file\" >&2; exit 1; } \u0026\u0026 DBH=${DB_HOST:-host.docker.internal} \u0026\u0026 DBP=${DB_PORT:-3306} \u0026\u0026 DBU=${DB_USERNAME:-fastfree_erp} \u0026\u0026 DBN=${ERP_DB_NAME:-fastfree_erp} \u0026\u0026 if command -v mysql >/dev/null 2>&1; then gunzip -c \"$F\" | MYSQL_PWD=${DB_PASSWORD:-} mysql -h\"$DBH\" -P\"$DBP\" -u\"$DBU\" \"$DBN\"; elif docker info >/dev/null 2>&1; then gunzip -c \"$F\" | MYSQL_PWD=${DB_PASSWORD:-} docker run --rm -i -e MYSQL_PWD mysql:8.4 mysql -h\"$DBH\" -P\"$DBP\" -u\"$DBU\" \"$DBN\"; else echo \"ERROR: no mysql client and no reachable Docker daemon; install a MySQL client or run on the Docker host.\" >&2; exit 1; fi \u0026\u0026 echo \"Restore completed from $F\""
+                                                     ],
+                                  "client:setup":  [
+                                                     "cd apps/fastfast_client && uv sync"
+                                                 ],
+                                  "client:doctor":  [
+                                                     "uv --version && uv run --directory apps/fastfast_client flet --version"
+                                                 ],
+                                  "client:test":  [
+                                                     "cd apps/fastfast_client && uv run python -m compileall -q src && uv run pytest -q"
+                                                 ],
+                                  "client:run":  [
+                                                     "cd apps/fastfast_client && uv run flet run src/main.py"
+                                                 ],
+                                  "client:web":  [
+                                                     "cd apps/fastfast_client && uv run flet run --web --host 0.0.0.0 --port 8552 src/main.py"
+                                                 ],
+                                  "client:build-windows":  [
+                                                     "echo 'ERROR: Windows exe builds on Windows host only (see apps/fastfast_client/build-windows.ps1). Container cannot build Windows targets.' && exit 1"
+                                                 ]
+                              }
+              }
+}

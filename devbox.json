@@ -1,0 +1,66 @@
+{
+  "$schema":        "https://raw.githubusercontent.com/jetify-com/devbox/0.23.0/.schema/devbox.schema.json",
+  "devbox_version": ">=0.23.0",
+  "include":        ["./devbox.d/fastfree"],
+  "packages": [
+    "docker@latest",
+    "fvm@latest"
+  ],
+  "env_from": "devbox-secrets.env",
+  "shell": {
+    "scripts": {
+      "validate": [
+        "dart --version",
+        "python3 --version || python --version",
+        "uv --version",
+        "devbox services ls"
+      ],
+      "backup": [
+        "mkdir -p backups",
+        "cp apps/fastfree_worckspass/extensions/dox_backend/db/fastfree_dox_backend.sqlite backups/fastfree_dox_backend_$(date +%Y%m%d_%H%M%S).sqlite 2>/dev/null || echo \"No sqlite db to backup\""
+      ],
+      "setup": [
+        "devbox run backend:setup && devbox run mobile:setup"
+      ],
+      "dev:backend": [
+        "devbox run backend:dev"
+      ],
+      "dev:mobile": [
+        "devbox run mobile:run"
+      ],
+      "migrate": [
+        "devbox run backend:migrate"
+      ],
+      "analyze": [
+        "devbox run backend:analyze"
+      ],
+      "test": [
+        "devbox run backend:test && devbox run mobile:test"
+      ],
+      "build": [
+        "devbox run backend:build"
+      ],
+      "build:prod": [
+        "devbox run backend:build"
+      ],
+      "prod:backend": [
+        "devbox run backend:prod"
+      ],
+      "flet:version": [
+        "cd apps/fastfree_worckspass && uv run flet --version"
+      ],
+      "dev:web": [
+        "devbox run mobile:web"
+      ],
+      "workspace:setup": [
+        "devbox run -- python tools/fastfree-workspace/fastfree-workspace.py --client ${CLIENT:-client-example} --out ${OUT:-build/client-setup} --repo ."
+      ],
+      "clan:list": [
+        "nix develop ./clan#clan --command clan machines list"
+      ],
+      "clan:build-iso": [
+        "nix develop ./clan#clan --command clan machines build ${CLIENT:-client-example} --format iso --no-secrets"
+      ]
+    }
+  }
+}
