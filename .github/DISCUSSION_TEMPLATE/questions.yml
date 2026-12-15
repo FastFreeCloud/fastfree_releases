@@ -1,0 +1,22 @@
+name: Question
+description: Ask a question about installing or using FastFree downloads
+title: "[Question] "
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ask about downloads, installation, or verification. For code bugs
+        use Issues in the private repo; for security problems use Private
+        Vulnerability Reporting instead (see SECURITY.md in the private repo).
+  - type: textarea
+    id: question
+    label: Your question
+    description: What are you trying to do, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    label: Details
+    description: Release tag, app (worckspass / setup / erp), platform, and exact error text. Never paste secret values.
+    render: shell

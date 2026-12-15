@@ -1,0 +1,16 @@
+name: Announcement
+description: Maintainer announcements about new releases and changes
+title: "[Announcement] "
+labels: ["announcement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Maintainer posts only. Announce each published release with its
+        tag, what changed, and the SHA-256 verification reminder.
+  - type: textarea
+    id: announcement
+    label: Announcement
+    description: Release tag, highlights, and upgrade notes. Keep Windows wording honest - installers are unsigned; verify SHA-256 before running.
+    validations:
+      required: true
