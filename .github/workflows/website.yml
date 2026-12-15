@@ -59,16 +59,16 @@ jobs:
         shell: bash
         run: python -m pip install --upgrade uv
 
+      # Bundled build (flet build web) embeds deps at build time; the old
+      # publish mode installed them via micropip at runtime (splash hang).
       - name: Refresh GitHub snapshot and build static website
         shell: bash
         working-directory: source/apps/fastfree_website
         run: |
           uv run python scripts/snapshot.py
-          uv run flet publish --base-url fastfree_releases --route-url-strategy hash --distpath "$GITHUB_WORKSPACE/website-dist" src/main.py
-          if [ ! -f "$GITHUB_WORKSPACE/website-dist/index.html" ] && [ -f src/dist/index.html ]; then
-            echo "publish output landed in src/dist; using it"
-            cp -r src/dist/. "$GITHUB_WORKSPACE/website-dist/"
-          fi
+          uv run flet build web --yes --verbose --base-url fastfree_releases --route-url-strategy hash
+          mkdir -p "$GITHUB_WORKSPACE/website-dist"
+          cp -r build/web/. "$GITHUB_WORKSPACE/website-dist/"
           test -f "$GITHUB_WORKSPACE/website-dist/index.html"
           ls -la "$GITHUB_WORKSPACE/website-dist"
 
