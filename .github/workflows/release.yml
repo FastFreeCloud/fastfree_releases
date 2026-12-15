@@ -517,6 +517,14 @@ jobs:
       - name: Verify canonical release files
         shell: bash
         run: |
+          # Flatten merged artifact layout (upload-artifact preserves
+          # source/apps/<app>/... paths) into dist root for verify.
+          for f in fastfree_worckspass.apk fastfree_setup.apk fastfree_erp.apk fastfree_worckspass_installer.exe fastfree_setup_installer.exe fastfree_erp_installer.exe; do
+            src=$(find dist -name "$f" -type f | head -n 1)
+            if [ -n "$src" ] && [ "$src" != "dist/$f" ]; then
+              cp "$src" "dist/$f"
+            fi
+          done
           missing=0
           for f in fastfree_worckspass.apk fastfree_setup.apk fastfree_erp.apk fastfree_worckspass_installer.exe fastfree_setup_installer.exe fastfree_erp_installer.exe; do
             if [ ! -f "dist/$f" ]; then
