@@ -6,7 +6,7 @@ every finished release is published here, and only here.
 
 No application source code lives in this repository. The code stays in the
 private repository `FastFreeCloud/fastfree`; this repo contains the release
-workflow, the download landing-page template, and the released binaries
+workflow, the website workflow, and the released binaries
 themselves (as GitHub Release assets).
 
 ## Repository structure
@@ -15,11 +15,9 @@ themselves (as GitHub Release assets).
 fastfree_releases/
 |-- .github/workflows/release.yml   # Build and Release (lives HERE)
 |-- .github/workflows/poll.yml      # 15-min poller: watches the private repo
-|-- .github/workflows/static.yml    # Pages deploy on every master push (see note below)
+|-- .github/workflows/website.yml   # Flet Control Center site deploy (single Pages publisher)
 |-- .github/dependabot.yml          # Weekly GitHub Actions updates
-|-- index.html                      # Static download page (served by static.yml)
-|-- assets/icon.svg                 # FastFree logo (used by both pages)
-|-- landing/index.html              # Download landing-page template (Arabic, RTL)
+|-- assets/icon.svg                 # FastFree logo (brand asset)
 |-- tools/                          # Inno Setup templates + Setup build script
 |-- wiki-content/                   # Prepared wiki pages (push after Wiki's first page)
 |-- .devcontainer/                  # Devbox remote container (Codespaces)
@@ -46,15 +44,13 @@ push to master / v* tag                     poll.yml (every 15 min) checks the
                                             3. build-windows (Windows):
                                                3 Inno Setup installers, canonical names
                                             4. publish: verify the 6 canonical files,
-                                               generate SHA256SUMS.txt + checksums.json,
-                                               create the GitHub Release (GITHUB_TOKEN)
-                                            5. publish-pages: render landing/index.html
-                                               with the tag + checksums, deploy to Pages
+                                               generate SHA256SUMS.txt + checksums.json
+                                               + manifest.json, create the GitHub
+                                               Release (GITHUB_TOKEN)
 ```
 
-The release and poll workflows intentionally have **no `push` trigger**
-(`static.yml` is the exception: it redeploys the Pages download page on
-every `master` push — see the Pages note below), and the private repo
+The release and poll workflows intentionally have **no `push` trigger**,
+and the private repo
 contains **no workflow files at all** (code only). Releases start here:
 automatically from `poll.yml` (every 15 minutes it checks the private
 `master` SHA and `v*` tags, and dispatches `release.yml` only when
@@ -78,6 +74,7 @@ Canonical file names, identical in every release:
 | `fastfree_erp_installer.exe` | Windows |
 | `SHA256SUMS.txt` | SHA-256 checksums (all assets) |
 | `checksums.json` | Per-file sha256, size, versionCode |
+| `manifest.json` | Updates manifest per app (download urls + SHA-256) |
 
 ## Verify a download before installing
 
@@ -109,26 +106,18 @@ If the hash does not match, do not run/install the file.
   Never disable Windows protection as a general instruction, and only ever
   download from the official links on this repo / its Releases page.
 
-## Landing page (GitHub Pages showcase)
+## Website (GitHub Pages)
 
-`landing/index.html` is a template with placeholders (`__TAG__`,
-`__VERSION__`, `__CHECKSUMS_ROWS__`). After each successful release the
-workflow renders it with that release's tag and checksums and deploys it
-via GitHub Pages (source: GitHub Actions). The page is a showcase of the
-downloads above — the Releases assets remain the source of truth.
-
-Honest status: **two deployers currently coexist** and the last successful
-deploy wins. `static.yml` redeploys the whole repo (root `index.html`,
-always linking the latest stable release) on every `master` push, while
-`release.yml`'s `publish-pages` job deploys only the generated landing
-page after a release publish — so a `master` push can overwrite the
-generated page (with its per-release checksum table) until the next
-release. Unifying to the single generated publisher is planned but not
-done yet; this README does not claim otherwise. Pages source must be
-**GitHub Actions** in Settings > Pages for either deployer to work.
+The Pages site is the FastFree Control Center, built as a static Flet web
+app from the private repo (`apps/fastfree_website`) by `website.yml` —
+the **single Pages publisher**. Its GitHub data (releases, workflow runs,
+issues, pull requests, commits) is a snapshot baked at build time from
+the public GitHub API; the Releases assets above remain the source of
+truth for downloads. Pages source must be **GitHub Actions** in
+Settings > Pages.
 
 ## Source code
 
 Private: `FastFreeCloud/fastfree` (Flet/Python apps + Dart/Dox backend) —
-code only, no workflow files. This public repo receives binaries only —
-never source, secrets, or tokens.
+code only, no workflow files. This public repo receives binaries and the
+built website only — never source, secrets, or tokens.

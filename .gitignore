@@ -1,2 +1,11 @@
 ﻿# Local AI stack runtime (secrets, data, containers) - never track in public git
 /fastfree_ai/
+# Secrets / local env - never track
+.env
+devbox-secrets.env
+# Build outputs
+dist/
+build/
+__pycache__/
+*.pyc
+node_modules/
