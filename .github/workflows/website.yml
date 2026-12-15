@@ -66,7 +66,7 @@ jobs:
         working-directory: source/apps/fastfree_website
         run: |
           uv run python scripts/snapshot.py
-          uv run flet build web --yes --verbose --no-cdn --base-url fastfree_releases --route-url-strategy hash
+          uv run flet build web --yes --verbose --base-url fastfree_releases --route-url-strategy hash
           mkdir -p "$GITHUB_WORKSPACE/website-dist"
           cp -r build/web/. "$GITHUB_WORKSPACE/website-dist/"
           test -f "$GITHUB_WORKSPACE/website-dist/index.html"
