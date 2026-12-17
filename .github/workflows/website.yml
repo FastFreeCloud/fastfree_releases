@@ -1,7 +1,7 @@
 name: Website (Flet static)
 
 # Single publisher for the GitHub Pages root of this repo
-# (https://fastfreecloud.github.io/fastfree_releases/).
+# (https://fastfree.cloud/).
 # Builds the Flet Control Center from the PRIVATE repo
 # (FastFreeCloud/fastfree, apps/fastfree_website) as a static website
 # (Pyodide in the browser, no server) and deploys it to GitHub Pages.
@@ -66,7 +66,7 @@ jobs:
         working-directory: source/apps/fastfree_website
         run: |
           uv run python scripts/snapshot.py
-          uv run flet build web --yes --verbose --base-url fastfree_releases --route-url-strategy hash
+          uv run flet build web --yes --verbose --route-url-strategy hash
           mkdir -p "$GITHUB_WORKSPACE/website-dist"
           cp -r build/web/. "$GITHUB_WORKSPACE/website-dist/"
           test -f "$GITHUB_WORKSPACE/website-dist/index.html"
