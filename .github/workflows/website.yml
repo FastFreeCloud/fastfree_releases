@@ -67,6 +67,7 @@ jobs:
         run: |
           uv run python scripts/snapshot.py
           uv run flet build web --yes --verbose --route-url-strategy hash
+          uv run python scripts/patch_splash.py
           mkdir -p "$GITHUB_WORKSPACE/website-dist"
           cp -r build/web/. "$GITHUB_WORKSPACE/website-dist/"
           test -f "$GITHUB_WORKSPACE/website-dist/index.html"
