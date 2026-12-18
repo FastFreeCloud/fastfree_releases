@@ -1,7 +1,7 @@
 name: Website (Flet static)
 
 # Single publisher for the GitHub Pages root of this repo
-# (https://fastfree.cloud/).
+# (https://fastfree.cloud/ — custom domain configured in Settings > Pages).
 # Builds the Flet Control Center from the PRIVATE repo
 # (FastFreeCloud/fastfree, apps/fastfree_website) as a static website
 # (Pyodide in the browser, no server) and deploys it to GitHub Pages.
