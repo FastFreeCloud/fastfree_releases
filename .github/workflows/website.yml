@@ -67,8 +67,8 @@ jobs:
         shell: bash
         working-directory: source/apps/fastfree_website
         env:
-          PROJECTS_TOKEN: ${{ secrets.PROJECTS_READ_TOKEN }}
-          PROJECTS_BOARD_NUMBER: ${{ vars.PROJECTS_BOARD_NUMBER }}
+          PROJECTS_TOKEN: ${{ secrets.PROJECTS_READ_TOKEN || github.token }}
+          PROJECTS_BOARD_NUMBER: ${{ vars.PROJECTS_BOARD_NUMBER || '1' }}
         run: uv run python scripts/snapshot.py
 
       # Bundled build (flet build web) embeds deps at build time; the old
