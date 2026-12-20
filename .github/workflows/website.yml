@@ -1,7 +1,7 @@
 name: Website (Flet static)
 
 # Single publisher for the GitHub Pages root of this repo
-# (re-trigger: rebuild after the fetch_board GraphQL fixes in the private repo).
+# (re-trigger: publish the worckspass Help Center pages).
 # (https://fastfree.cloud/ — custom domain configured in Settings > Pages).
 # Builds the Flet Control Center from the PRIVATE repo
 # (FastFreeCloud/fastfree, apps/fastfree_website) as a static website
