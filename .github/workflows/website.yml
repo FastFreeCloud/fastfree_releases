@@ -59,15 +59,38 @@ jobs:
         shell: bash
         run: python -m pip install --upgrade uv
 
+      # The Projects token is scoped to this step only; it is never exposed
+      # to the build or deploy jobs and is never printed. A missing secret
+      # or variable resolves to an empty string (snapshot.py reports
+      # board-not-configured honestly).
+      - name: Refresh GitHub snapshot
+        shell: bash
+        working-directory: source/apps/fastfree_website
+        env:
+          PROJECTS_TOKEN: ${{ secrets.PROJECTS_READ_TOKEN }}
+          PROJECTS_BOARD_NUMBER: ${{ vars.PROJECTS_BOARD_NUMBER }}
+        run: uv run python scripts/snapshot.py
+
       # Bundled build (flet build web) embeds deps at build time; the old
       # publish mode installed them via micropip at runtime (splash hang).
-      - name: Refresh GitHub snapshot and build static website
+      - name: Build static website
         shell: bash
         working-directory: source/apps/fastfree_website
         run: |
-          uv run python scripts/snapshot.py
           uv run flet build web --yes --verbose --route-url-strategy hash
           uv run python scripts/patch_splash.py
+
+      # Help Center pages land in build/web/help/ before the artifact is
+      # staged, so Pages serves /help/ index.html.
+      - name: Copy Help Center pages into the build
+        shell: bash
+        working-directory: source/apps/fastfree_website
+        run: uv run python scripts/copy_help_pages.py
+
+      - name: Stage website artifact
+        shell: bash
+        working-directory: source/apps/fastfree_website
+        run: |
           mkdir -p "$GITHUB_WORKSPACE/website-dist"
           cp -r build/web/. "$GITHUB_WORKSPACE/website-dist/"
           test -f "$GITHUB_WORKSPACE/website-dist/index.html"
