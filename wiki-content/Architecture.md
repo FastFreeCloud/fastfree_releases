@@ -18,9 +18,10 @@
         ▼
  release.yml هنا
  1) تحقق صارم من رقم الإصدار ونوعه (ثابت أو ما قبل الإصدار) والمرجع
- 2) بناء Android على Ubuntu بأدوات Devbox الموجودة في هذا المستودع،
-    بعد نسخ الكود الخاص قراءةً فقط إلى فولدر مؤقت
- 3) بناء Windows على Windows Runner بأدوات Python وInno Setup،
+ 2) بناء Android على Ubuntu ببيئة Pixi المعرّفة في المستودع الخاص
+    (source/pixi.toml + source/pixi.lock) عبر setup-pixi،
+    بعد نسخ الكود الخاص قراءةً فقط إلى فولدر source/
+ 3) بناء Windows على Windows Runner ببيئة Pixi نفسها (Python وuv) وInno Setup،
     من قوالب مثبّتات موجودة في هذا المستودع (tools/)
  4) نشر 8 ملفات قياسية في Releases هنا + بصمات SHA-256
  5) نشر صفحة التنزيلات (GitHub Pages)

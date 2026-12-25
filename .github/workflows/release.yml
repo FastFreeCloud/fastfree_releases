@@ -4,11 +4,13 @@ name: Build and Release
 # Application source stays private in FastFreeCloud/fastfree and is checked out
 # read-only with the SOURCE_READ_TOKEN secret (fine-grained Contents: read on
 # FastFreeCloud/fastfree only; secret value is never printed here).
-# The Devbox project (devbox.json + devbox.lock + devbox.d/) lives in THIS
-# repo and installs the APK build toolchain; the apps are built from the
-# read-only source/ checkout below. Keep its lockfile in sync with the
-# private repo's devbox.lock when toolchains change.
-# The private repo contains code only (no workflow files). Releases start
+# The Pixi project (pixi.toml + pixi.lock) lives in the PRIVATE
+# FastFreeCloud/fastfree repo and is checked out read-only into source/
+# below; setup-pixi activates it so the apps build with the same locked
+# Python/uv toolchain as local development. This repo keeps workflows and
+# release tooling only.
+# The private repo also runs its own CI workflow (.github/workflows/ci.yml);
+# release and publishing workflows remain in this public repo. Releases start
 # here by manual workflow_dispatch, or automatically from poll.yml in this
 # repo, which periodically checks the private repo for a new master SHA /
 # v* tag and dispatches this workflow. There is intentionally NO push
@@ -123,12 +125,10 @@ jobs:
       contents: read
     environment: fastfree
     steps:
-      # This repo itself FIRST (workspace root): devbox.json + devbox.lock +
-      # devbox.d/ live here and every Devbox step below assumes them at
-      # $GITHUB_WORKSPACE. Without this checkout the install action fails
-      # with "no devbox.json found in .". (Same two-checkout pattern as
-      # build-windows, which already checks out both repos.)
-      - name: Check out release repo (devbox project at workspace root)
+      # This repo itself FIRST (workspace root) for release tooling. The
+      # private source checkout below provides source/pixi.toml +
+      # source/pixi.lock, which setup-pixi reads from source/.
+      - name: Check out release repo (workspace root)
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
@@ -142,19 +142,17 @@ jobs:
           path: source
           persist-credentials: false
 
-      # The Devbox project lives in THIS repo (workspace root): devbox.json
-      # references devbox-secrets.env via env_from, which is git-ignored and
-      # absent in CI. Devbox >=0.18.2 only warns and continues; touching an
-      # empty file keeps CI logs clean (the empty file never leaves the runner).
-      - name: Touch empty env_from file (silences benign Devbox warning in CI)
-        shell: bash
-        run: touch devbox-secrets.env
-
-      - uses: jetify-com/devbox-install-action@05e954310554b6122a26b4880d69937f61b1eb2e # v0.16.0
+      # Activate the locked Pixi environment defined by the private source
+      # checkout (source/pixi.toml + source/pixi.lock); subsequent steps use
+      # `uv run ...` with the activated environment on PATH.
+      - name: Set up Pixi (private source environment)
+        uses: prefix-dev/setup-pixi@d1af373bdf6d2a003fc7eb787cdc422fc85ab0aa # v0.11.4
         with:
-          project-path: "."
-          devbox-version: "0.23.0"
-          enable-cache: "true"
+          pixi-version: v0.87.0
+          working-directory: source
+          locked: true
+          cache: true
+          activate-environment: true
 
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
@@ -163,7 +161,7 @@ jobs:
             ~/java
             ~/flutter
             ~/.cache/uv
-          key: flet-tools-${{ hashFiles('devbox.lock', 'devbox.json', 'devbox.d/fastfree/plugin.json', 'source/apps/*/uv.lock') }}
+          key: flet-tools-${{ hashFiles('source/pixi.lock', 'source/pixi.toml', 'source/apps/*/uv.lock') }}
 
       # Gradle/Maven Central intermittently rate-limits shared runner IPs
       # (HTTP 429 while resolving Kotlin plugin artifacts, seen on runs
@@ -171,7 +169,7 @@ jobs:
       # dependency downloads survive across runs; the per-app retry loops
       # below absorb remaining transient failures. The key is intentionally
       # stable (Gradle deps come from the Flet-generated Android project,
-      # not from lockfiles in this repo); restore-keys keeps it warm.
+      # not from the Pixi/uv lockfiles); restore-keys keeps it warm.
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
@@ -226,13 +224,12 @@ jobs:
           echo "FLET_ANDROID_SIGNING_KEY_PASSWORD=$ANDROID_KEY_PASSWORD" >> "$GITHUB_ENV"
           echo "FLET_ANDROID_SIGNING_KEY_ALIAS=$ANDROID_KEY_ALIAS" >> "$GITHUB_ENV"
 
-      # Direct flet call for Worckspass (not "devbox run mobile:build-apk") so
+      # Direct flet call for Worckspass (instead of a local dev task) so
       # --build-version/--build-number are explicit in the workflow and stay in
-      # tag lockstep across all three apps; the Devbox install step above keeps
-      # environment parity with local dev.
-      # `devbox run --config <dir>` points at THIS repo's Devbox project
-      # (workspace root); devbox runs the command from that project root,
-      # hence the inner `cd source/apps/...` into the checked-out source.
+      # tag lockstep across all three apps; setup-pixi above activates the
+      # private source's locked environment (source/pixi.toml +
+      # source/pixi.lock) for toolchain parity with local dev. Each command
+      # runs inside the checked-out source under source/apps/<app>.
       - name: Build Worckspass APK
         env:
           BUILD_VERSION: ${{ needs.meta.outputs.build_version }}
@@ -243,7 +240,7 @@ jobs:
           # HTTP 429 during Gradle plugin resolution); flet build is safe
           # to re-run and regenerates its flutter project each attempt.
           for attempt in 1 2 3; do
-            if devbox run --config "$GITHUB_WORKSPACE" -- bash -c 'cd source/apps/fastfree_worckspass && uv run flet build apk --yes --build-version "$BUILD_VERSION" --build-number "$BUILD_NUMBER"'; then
+            if (cd source/apps/fastfree_worckspass && uv run flet build apk --yes --build-version "$BUILD_VERSION" --build-number "$BUILD_NUMBER"); then
               exit 0
             fi
             echo "::warning::Worckspass APK build attempt $attempt failed; retrying in 60s."
@@ -271,7 +268,7 @@ jobs:
         shell: bash
         run: |
           for attempt in 1 2 3; do
-            if devbox run --config "$GITHUB_WORKSPACE" -- bash -c 'cd source/apps/fastfast_client && uv run flet build apk --yes --build-version "$BUILD_VERSION" --build-number "$BUILD_NUMBER"'; then
+            if (cd source/apps/fastfast_client && uv run flet build apk --yes --build-version "$BUILD_VERSION" --build-number "$BUILD_NUMBER"); then
               exit 0
             fi
             echo "::warning::Setup APK build attempt $attempt failed; retrying in 60s."
@@ -299,7 +296,7 @@ jobs:
         shell: bash
         run: |
           for attempt in 1 2 3; do
-            if devbox run --config "$GITHUB_WORKSPACE" -- bash -c 'cd source/apps/fastfree_erp && uv run flet build apk --yes --build-version "$BUILD_VERSION" --build-number "$BUILD_NUMBER"'; then
+            if (cd source/apps/fastfree_erp && uv run flet build apk --yes --build-version "$BUILD_VERSION" --build-number "$BUILD_NUMBER"); then
               exit 0
             fi
             echo "::warning::ERP APK build attempt $attempt failed; retrying in 60s."
@@ -384,6 +381,8 @@ jobs:
       contents: read
     environment: fastfree
     steps:
+      # Private source checkout FIRST so source/pixi.toml + source/pixi.lock
+      # exist before setup-pixi runs with working-directory: source.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: FastFreeCloud/fastfree
@@ -397,12 +396,17 @@ jobs:
           path: release-repo
           persist-credentials: false
 
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+      # Activate the locked Pixi environment from source/pixi.toml +
+      # source/pixi.lock; this puts Python 3.12 and uv on PATH for the
+      # PowerShell build/installer steps below.
+      - name: Set up Pixi (private source environment)
+        uses: prefix-dev/setup-pixi@d1af373bdf6d2a003fc7eb787cdc422fc85ab0aa # v0.11.4
         with:
-          python-version: "3.12"
-
-      - name: Install uv
-        run: python -m pip install --upgrade uv
+          pixi-version: v0.87.0
+          working-directory: source
+          locked: true
+          cache: true
+          activate-environment: true
 
       - name: Verify Visual Studio C++ workload
         shell: pwsh

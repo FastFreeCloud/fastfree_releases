@@ -1,7 +1,8 @@
 name: Poll Private Source
 
 # This poller lives ONLY in this public repo. The private source repo
-# (FastFreeCloud/fastfree) contains code only — no workflow files.
+# (FastFreeCloud/fastfree) holds source plus its own CI workflow
+# (.github/workflows/ci.yml); release publishing stays here.
 # Every 15 minutes (and on manual dispatch) this workflow checks the
 # private repo for a new master commit or a new v* tag and dispatches
 # release.yml here when something changed.

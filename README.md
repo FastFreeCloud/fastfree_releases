@@ -20,38 +20,40 @@ fastfree_releases/
 |-- assets/icon.svg                 # FastFree logo (brand asset)
 |-- tools/                          # Inno Setup templates + Setup build script
 |-- wiki-content/                   # Prepared wiki pages (push after Wiki's first page)
-|-- .devcontainer/                  # Devbox remote container (Codespaces)
 |-- PACKAGES.md                     # GitHub Packages plan (not published yet)
-|-- devbox.json + devbox.lock       # Devbox project (APK build toolchain)
-|-- devbox.d/fastfree/              # Devbox plugin (packages + services)
 `-- README.md                       # This file
 ```
+
+The build toolchain (Python 3.12, uv, etc.) is defined by the private
+source repo's Pixi project (`pixi.toml` + `pixi.lock`, checked out into
+`source/` by the workflows and activated with `prefix-dev/setup-pixi`).
 
 ## How a release is produced
 
 ```text
 private FastFreeCloud/fastfree              this repo (fastfree_releases)
-(code only — no workflow files there)       --------------------------------------
+(source + CI workflow)                      --------------------------------------
 push to master / v* tag                     poll.yml (every 15 min) checks the
   ^                                         private repo and dispatches:
   |                                         release.yml
                                             1. meta: validate version / prerelease /
                                                source pin (fail-closed)
-                                            2. build-apk (Ubuntu + Devbox):
-                                               Devbox project in this repo installs
-                                               the toolchain; checkout private source
-                                               read-only (source/), build 3 APKs
+                                            2. build-apk (Ubuntu + Pixi):
+                                               setup-pixi activates the private
+                                               source's pixi.toml + pixi.lock
+                                               from source/; build 3 APKs
                                             3. build-windows (Windows):
-                                               3 Inno Setup installers, canonical names
+                                               setup-pixi from source/; 3 Inno
+                                               Setup installers, canonical names
                                             4. publish: verify the 6 canonical files,
                                                generate SHA256SUMS.txt + checksums.json
                                                + manifest.json, create the GitHub
                                                Release (GITHUB_TOKEN)
 ```
 
-The release and poll workflows intentionally have **no `push` trigger**,
-and the private repo
-contains **no workflow files at all** (code only). Releases start here:
+The release and poll workflows intentionally have **no `push` trigger**;
+the private repo's CI workflow validates its own source pushes/PRs but does
+not publish. Releases start here:
 automatically from `poll.yml` (every 15 minutes it checks the private
 `master` SHA and `v*` tags, and dispatches `release.yml` only when
 something is new — state is kept as `built-src-<sha>` / `try-src-<sha>-<n>`
@@ -118,6 +120,6 @@ Settings > Pages.
 
 ## Source code
 
-Private: `FastFreeCloud/fastfree` (Flet/Python apps + Dart/Dox backend) —
-code only, no workflow files. This public repo receives binaries and the
-built website only — never source, secrets, or tokens.
+Private: `FastFreeCloud/fastfree` (Flet/Python apps + Dart/Dox backend,
+plus its CI workflow). This public repo receives binaries and the built
+website only — never source, secrets, or tokens.
