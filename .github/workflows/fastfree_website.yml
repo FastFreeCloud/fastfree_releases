@@ -1,4 +1,4 @@
-name: Website (Flet static)
+name: fastfree_website
 
 # Single publisher for the GitHub Pages root of this repo
 # (re-trigger: publish the worckspass Help Center pages).
@@ -18,7 +18,7 @@ on:
   push:
     branches: ["master"]
     paths:
-      - ".github/workflows/website.yml"
+      - ".github/workflows/fastfree_website.yml"
 
 permissions:
   contents: read

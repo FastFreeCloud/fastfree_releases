@@ -1,23 +1,30 @@
-name: Build and Release
+name: fastfree_release
 
-# Build and Release lives in this PUBLIC repo (FastFreeCloud/fastfree_releases).
-# Application source stays private in FastFreeCloud/fastfree and is checked out
-# read-only with the SOURCE_READ_TOKEN secret (fine-grained Contents: read on
-# FastFreeCloud/fastfree only; secret value is never printed here).
-# The Pixi project (pixi.toml + pixi.lock) lives in the PRIVATE
-# FastFreeCloud/fastfree repo and is checked out read-only into source/
-# below; setup-pixi activates it so the apps build with the same locked
-# Python/uv toolchain as local development. This repo keeps workflows and
-# release tooling only.
-# The private repo also runs its own CI workflow (.github/workflows/ci.yml);
-# release and publishing workflows remain in this public repo. Releases start
-# here by manual workflow_dispatch, or automatically from poll.yml in this
-# repo, which periodically checks the private repo for a new master SHA /
-# v* tag and dispatches this workflow. There is intentionally NO push
-# trigger here, to avoid loops/drift.
+# Production lifecycle: periodic poll of the PRIVATE source repo, shared CI
+# quality gate (fastfree_ci.yml), build of Android APKs + Windows installers,
+# checksums/manifest generation, and GitHub Release publishing.
+# This workflow lives ONLY in the PUBLIC repo (FastFreeCloud/fastfree_releases).
+# Source + pixi.toml + pixi.lock stay private in FastFreeCloud/fastfree and are
+# checked out read-only into source/ with SOURCE_READ_TOKEN (Contents:read on
+# the private repo only; secret values are never printed).
+# Schedule (poll job) checks for a new private master SHA or unreleased v* tag
+# and self-dispatches this same workflow with action=release. There is no push
+# trigger here to avoid loops. State lives in tags:
+#   built-src-<full private SHA>   created by publish after a successful build
+#   try-src-<full private SHA>-<n> created by poll before a master build (cap 3)
 on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
     inputs:
+      action:
+        description: "poll = check private source; release = build/publish a specific ref"
+        required: false
+        type: choice
+        default: poll
+        options:
+          - poll
+          - release
       version:
         description: "Release version without v, e.g. 1.0.0 (empty = auto build tag)"
         required: false
@@ -31,15 +38,109 @@ on:
         description: "Private source branch/tag to build (default: master)"
         required: false
         type: string
+
 permissions:
   contents: read
-
-concurrency:
-  group: fastfree-release-${{ inputs.version || inputs.source_ref || github.run_id }}
-  cancel-in-progress: false
-
 jobs:
+
+  poll:
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.action == 'poll')
+    concurrency:
+      group: fastfree-poll
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    # contents: write = create try-src-* marker tags in THIS repo only.
+    # actions: write  = self-dispatch fastfree_release.yml (action=release) in THIS repo only.
+    permissions:
+      contents: write
+      actions: write
+    environment: fastfree
+    steps:
+      - name: Require SOURCE_READ_TOKEN secret
+        env:
+          SOURCE_READ_TOKEN: ${{ secrets.SOURCE_READ_TOKEN }}
+        shell: bash
+        run: |
+          if [ -z "$SOURCE_READ_TOKEN" ]; then
+            echo "::error::SOURCE_READ_TOKEN secret is required in this public repo (fine-grained Contents:read on FastFreeCloud/fastfree only)"
+            exit 1
+          fi
+
+      - name: Check private source and dispatch release build if needed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_READ_TOKEN: ${{ secrets.SOURCE_READ_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          PRIVATE_REPO: FastFreeCloud/fastfree
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          master_sha=$(GH_TOKEN="$SOURCE_READ_TOKEN" gh api "repos/$PRIVATE_REPO/commits/master" --jq .sha)
+          public_tags=$(gh api "repos/$REPOSITORY/tags?per_page=100" --jq '.[].name')
+
+          has_tag() {
+            printf '%s\n' "$public_tags" | grep -qx "$1"
+          }
+
+          # 1) Stable v* tags first: among tags with no public Release here,
+          # dispatch ONLY the one with the newest commit date (one per cycle).
+          # Version sorting is wrong for this repo: historic Aug-2026 tags
+          # v1.0.0 and v1.0.2..v1.0.55 point at old Quasar-era trees
+          # (apps/fastfree_backend etc., ancestors of current HEAD), while
+          # v1.0.1 (2026-12-15) was re-pointed at the current app structure.
+          # Oldest-first dispatched v1.0.0 (no apps/fastfast_client);
+          # highest-version would dispatch v1.0.55 (old tree). Newest commit
+          # date selects v1.0.1 today and each future stable tag in turn.
+          private_tags=$(GH_TOKEN="$SOURCE_READ_TOKEN" gh api "repos/$PRIVATE_REPO/tags?per_page=100" --jq '.[].name' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V || true)
+          best_tag=""
+          best_date=""
+          for tag in $private_tags; do
+            if gh release view "$tag" --repo "$REPOSITORY" >/dev/null 2>&1; then
+              continue
+            fi
+            tag_date=$(GH_TOKEN="$SOURCE_READ_TOKEN" gh api "repos/$PRIVATE_REPO/commits/$tag" --jq '.commit.committer.date' || true)
+            echo "Unreleased stable tag $tag commit_date=$tag_date"
+            if [ -z "$best_date" ] || [[ "$tag_date" > "$best_date" ]]; then
+              best_date="$tag_date"
+              best_tag="$tag"
+            fi
+          done
+          if [ -n "$best_tag" ]; then
+            version="${best_tag#v}"
+            echo "Dispatching stable release $best_tag (source_ref=$best_tag, commit_date=$best_date)"
+            gh workflow run fastfree_release.yml --repo "$REPOSITORY" -f action=release -f version="$version" -f prerelease=false -f source_ref="$best_tag"
+            exit 0
+          fi
+
+          # 2) Master tip already tagged? The stable path above owns it.
+          for tag in $private_tags; do
+            tag_sha=$(GH_TOKEN="$SOURCE_READ_TOKEN" gh api "repos/$PRIVATE_REPO/commits/$tag" --jq .sha)
+            if [ "$tag_sha" = "$master_sha" ]; then
+              echo "Private master is already $tag; nothing to dispatch."
+              exit 0
+            fi
+          done
+
+          # 3) Master build: skip if built, cap attempts at 3 per SHA.
+          if has_tag "built-src-$master_sha"; then
+            echo "Private master $master_sha already built (marker tag present)."
+            exit 0
+          fi
+          try_count=$(printf '%s\n' "$public_tags" | grep -c "^try-src-$master_sha-" || true)
+          if [ "$try_count" -ge 3 ]; then
+            echo "::warning::Build attempts exhausted for $master_sha (3 tries, no marker). Manual workflow_dispatch in this repo remains available."
+            exit 0
+          fi
+          gh api --method POST "repos/$REPOSITORY/git/refs" -f ref="refs/tags/try-src-$master_sha-$((try_count + 1))" -f sha="$GITHUB_SHA"
+          echo "Dispatching prerelease build for private master $master_sha"
+          gh workflow run fastfree_release.yml --repo "$REPOSITORY" -f action=release -f prerelease=true -f source_ref="$master_sha"
+
   meta:
+    if: github.event_name == 'workflow_dispatch' && inputs.action == 'release'
+    concurrency:
+      group: fastfree-release-${{ inputs.version || inputs.source_ref || github.run_id }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -118,8 +219,21 @@ jobs:
           echo "source_ref=$source_ref" >> "$GITHUB_OUTPUT"
           echo "source_sha=$source_sha" >> "$GITHUB_OUTPUT"
 
-  build-apk:
+
+  ci:
     needs: meta
+    if: github.event_name == 'workflow_dispatch' && inputs.action == 'release'
+    uses: ./.github/workflows/fastfree_ci.yml
+    with:
+      source_ref: ${{ needs.meta.outputs.source_sha || needs.meta.outputs.source_ref }}
+    secrets: inherit
+
+  build-apk:
+    needs: [meta, ci]
+    if: github.event_name == 'workflow_dispatch' && inputs.action == 'release'
+    concurrency:
+      group: fastfree-release-${{ inputs.version || inputs.source_ref || github.run_id }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -375,7 +489,11 @@ jobs:
           if-no-files-found: error
 
   build-windows:
-    needs: meta
+    needs: [meta, ci]
+    if: github.event_name == 'workflow_dispatch' && inputs.action == 'release'
+    concurrency:
+      group: fastfree-release-${{ inputs.version || inputs.source_ref || github.run_id }}
+      cancel-in-progress: false
     runs-on: windows-latest
     permissions:
       contents: read
@@ -508,6 +626,10 @@ jobs:
 
   publish:
     needs: [meta, build-apk, build-windows]
+    if: github.event_name == 'workflow_dispatch' && inputs.action == 'release'
+    concurrency:
+      group: fastfree-release-${{ inputs.version || inputs.source_ref || github.run_id }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -649,7 +771,7 @@ jobs:
             dist/checksums.json \
             dist/manifest.json
 
-      # Marker for poll.yml (this repo): when the build was pinned to a full
+      # Marker for fastfree_release.yml (poll job) (this repo): when the build was pinned to a full
       # private source SHA (source_ref is a 40-hex SHA), record
       # built-src-<sha> so the poller does not rebuild the same commit.
       # Tag builds rely on the release tag itself as their marker.

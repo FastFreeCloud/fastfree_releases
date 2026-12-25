@@ -11,23 +11,38 @@
  تعديل في الكود الخاص (فرع master أو وسم vX.Y.Z)
         │
         ▼
- poll.yml هنا (كل 15 دقيقة: الدقائق 7، 22، 37، 52)
+ fastfree_release.yml هنا — وظيفة poll (كل 15 دقيقة: الدقائق 7، 22، 37، 52)
  يقرأ أحدث commit والوسوم من المستودع الخاص بتصريح قراءة فقط،
- ويشغّل البناء فقط عند وجود جديد (علامات tags تمنع التكرار)
+ ويُرسل حدث action=release لنفس السير فقط عند وجود جديد
+ (علامات tags تمنع التكرار)؛ يمكن تشغيله يدويًا أيضًا بـ action=poll
         │
         ▼
- release.yml هنا
+ fastfree_release.yml هنا — وظيفة release (ذاتيًا أو يدويًا)
  1) تحقق صارم من رقم الإصدار ونوعه (ثابت أو ما قبل الإصدار) والمرجع
- 2) بناء Android على Ubuntu ببيئة Pixi المعرّفة في المستودع الخاص
+ 2) بوابة الجودة fastfree_ci.yml (workflow_call) على Ubuntu + Windows:
+    نسخ الكود الخاص قراءةً فقط إلى source/ بـ SOURCE_READ_TOKEN،
+    ثم setup-pixi v0.87.0 (locked) وتشغيل pixi run ci
+ 3) بناء Android على Ubuntu ببيئة Pixi المعرّفة في المستودع الخاص
     (source/pixi.toml + source/pixi.lock) عبر setup-pixi،
     بعد نسخ الكود الخاص قراءةً فقط إلى فولدر source/
- 3) بناء Windows على Windows Runner ببيئة Pixi نفسها (Python وuv) وInno Setup،
+ 4) بناء Windows على Windows Runner ببيئة Pixi نفسها (Python وuv) وInno Setup،
     من قوالب مثبّتات موجودة في هذا المستودع (tools/)
- 4) نشر 8 ملفات قياسية في Releases هنا + بصمات SHA-256
- 5) نشر صفحة التنزيلات (GitHub Pages)
+ 5) نشر ملفات الإصدار القياسية في Releases هنا + بصمات SHA-256
+    (صفحة الموقع تُنشر بشكل منفصل عبر fastfree_website.yml)
 ```
 
 لا يوجد أي تشغيل تلقائي من داخل المستودع الخاص، ولا ملفات workflow هناك.
+كل سير العمل ثلاثة ملفات في هذا المستودع العام فقط: `fastfree_ci.yml`
+(بوابة جودة مشتركة)، `fastfree_release.yml` (poll + release)،
+و`fastfree_website.yml` (الناشر الوحيد لصفحة GitHub Pages).
+
+التشغيل اليدوي:
+
+```bash
+gh workflow run fastfree_release.yml -R FastFreeCloud/fastfree_releases -f action=poll
+gh workflow run fastfree_release.yml -R FastFreeCloud/fastfree_releases -f action=release -f version=X.Y.Z -f source_ref=master
+gh workflow run fastfree_ci.yml -R FastFreeCloud/fastfree_releases
+```
 
 ## ملفات كل إصدار (8)
 

@@ -1,0 +1,73 @@
+name: fastfree_ci
+
+# Shared quality gate for FastFree (Pixi 0.87.0, locked).
+# pixi.toml + pixi.lock + scripts/dev.py live ONLY in the PRIVATE repo
+# (FastFreeCloud/fastfree), so this workflow checks out that repo read-only
+# into source/ with SOURCE_READ_TOKEN and runs `pixi run ci` from source/.
+# Can be run manually (workflow_dispatch) or called as a reusable gate
+# (workflow_call) by fastfree_release.yml before building/publishing.
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: "Private source branch/tag/SHA to validate (default: master)"
+        required: false
+        type: string
+        default: master
+  workflow_call:
+    inputs:
+      source_ref:
+        description: "Private source branch/tag/SHA to validate"
+        required: false
+        type: string
+        default: master
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fastfree-ci-${{ inputs.source_ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Verify (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    environment: fastfree
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - name: Require SOURCE_READ_TOKEN secret
+        env:
+          SOURCE_READ_TOKEN: ${{ secrets.SOURCE_READ_TOKEN }}
+        shell: bash
+        run: |
+          if [ -z "$SOURCE_READ_TOKEN" ]; then
+            echo "::error::SOURCE_READ_TOKEN secret is required in fastfree_releases (fine-grained Contents:read on FastFreeCloud/fastfree only)"
+            exit 1
+          fi
+
+      - name: Check out private source (read-only, into source/)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: FastFreeCloud/fastfree
+          ref: ${{ inputs.source_ref || 'master' }}
+          token: ${{ secrets.SOURCE_READ_TOKEN }}
+          submodules: recursive
+          persist-credentials: false
+          path: source
+
+      - name: Install Pixi environment (locked from source/)
+        uses: prefix-dev/setup-pixi@d1af373bdf6d2a003fc7eb787cdc422fc85ab0aa # v0.11.4
+        with:
+          pixi-version: v0.87.0
+          locked: true
+          cache: true
+          working-directory: source
+
+      - name: Setup, analyze, and test
+        working-directory: source
+        run: pixi run ci
