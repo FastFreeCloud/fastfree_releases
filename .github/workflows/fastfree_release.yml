@@ -243,12 +243,12 @@ jobs:
       # private source checkout below provides source/pixi.toml +
       # source/pixi.lock, which setup-pixi reads from source/.
       - name: Check out release repo (workspace root)
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Check out private source (read-only, into source/)
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: FastFreeCloud/fastfree
           ref: ${{ needs.meta.outputs.source_sha || needs.meta.outputs.source_ref }}
@@ -501,7 +501,7 @@ jobs:
     steps:
       # Private source checkout FIRST so source/pixi.toml + source/pixi.lock
       # exist before setup-pixi runs with working-directory: source.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: FastFreeCloud/fastfree
           ref: ${{ needs.meta.outputs.source_sha || needs.meta.outputs.source_ref }}
@@ -509,7 +509,7 @@ jobs:
           path: source
           persist-credentials: false
 
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: release-repo
           persist-credentials: false
