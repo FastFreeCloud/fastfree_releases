@@ -99,6 +99,14 @@ jobs:
             if gh release view "$tag" --repo "$REPOSITORY" >/dev/null 2>&1; then
               continue
             fi
+            # Pixi gate: only tags whose tree carries pixi.toml can pass the
+            # shared CI gate (fastfree_ci.yml installs the Pixi environment).
+            # Pre-Pixi tags (v1.0.1 and older) fail "Install Pixi environment"
+            # forever, so the poller must never dispatch them.
+            if ! GH_TOKEN="$SOURCE_READ_TOKEN" gh api "repos/$PRIVATE_REPO/contents/pixi.toml?ref=$tag" --jq .sha >/dev/null 2>&1; then
+              echo "Skipping pre-Pixi stable tag $tag (no pixi.toml at that ref)."
+              continue
+            fi
             tag_date=$(GH_TOKEN="$SOURCE_READ_TOKEN" gh api "repos/$PRIVATE_REPO/commits/$tag" --jq '.commit.committer.date' || true)
             echo "Unreleased stable tag $tag commit_date=$tag_date"
             if [ -z "$best_date" ] || [[ "$tag_date" > "$best_date" ]]; then
